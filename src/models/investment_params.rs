@@ -1,9 +1,11 @@
 use crate::utils::AppConfig;
 use serde::{Deserialize, Serialize};
 
-/// Default long-term capital gains rate: 15% federal bracket (most households).
-/// Users in states that tax gains (e.g., DC ~6-10%) should add their state rate.
-pub const DEFAULT_CAPITAL_GAINS_TAX_RATE: f64 = 15.0;
+/// Federal long-term capital gains rate for most households (15% bracket)
+pub const FEDERAL_CAPITAL_GAINS_TAX_RATE: f64 = 15.0;
+/// Default combined rate: 15% federal plus DC's 8.5%, which taxes gains as income
+/// (rate at the default household income; see `CityPreset` for the other cities)
+pub const DEFAULT_CAPITAL_GAINS_TAX_RATE: f64 = FEDERAL_CAPITAL_GAINS_TAX_RATE + 8.5;
 
 /// Stores assumptions about investment returns on saved money.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -47,6 +49,15 @@ impl InvestmentParameters {
         }
     }
 
+    /// Validate all input data (same ranges the Shared Parameters panel shows)
+    pub fn is_valid(&self) -> bool {
+        (-50.0..50.0).contains(&self.annual_return_rate)
+            && (AppConfig::MIN_ANALYSIS_YEARS..=AppConfig::MAX_ANALYSIS_YEARS)
+                .contains(&self.analysis_years)
+            && (-10.0..=20.0).contains(&self.inflation_rate)
+            && (0.0..=50.0).contains(&self.capital_gains_tax_rate)
+    }
+
     /// Value of a portfolio after paying capital gains tax on unrealized gains
     /// (value above cost basis). Losses are not taxed (no benefit modeled).
     pub fn after_tax_portfolio_value(&self, value: f64, cost_basis: f64) -> f64 {
@@ -54,9 +65,9 @@ impl InvestmentParameters {
         value - gain * (self.capital_gains_tax_rate.clamp(0.0, 100.0) / 100.0)
     }
 
-    /// Get monthly return rate
+    /// Monthly return that compounds to exactly the annual return rate over a year
     pub fn monthly_return_rate(&self) -> f64 {
-        self.annual_return_rate / 100.0 / AppConfig::MONTHS_PER_YEAR as f64
+        AppConfig::monthly_growth_rate(self.annual_return_rate)
     }
 
     /// Get the inflation multiplier for a given year
@@ -84,14 +95,16 @@ mod tests {
     #[test]
     fn test_monthly_return_rate() {
         let params = InvestmentParameters::new();
-        let expected = 7.0 / 100.0 / 12.0;
-        assert!((params.monthly_return_rate() - expected).abs() < 0.0001);
+        // Twelve months of growth add up to exactly 7%
+        let one_year = (1.0 + params.monthly_return_rate()).powi(12);
+        assert!((one_year - 1.07).abs() < 1e-12);
     }
 
     #[test]
     fn test_after_tax_portfolio_value() {
-        let params = InvestmentParameters::new(); // 15% capital gains
-                                                  // $100k gain on $200k of contributions: $15k tax
+        let mut params = InvestmentParameters::new();
+        params.capital_gains_tax_rate = 15.0;
+        // $100k gain on $200k of contributions: $15k tax
         assert!((params.after_tax_portfolio_value(300000.0, 200000.0) - 285000.0).abs() < 1e-6);
         // Portfolio at a loss: no tax, no credit
         assert_eq!(
@@ -111,6 +124,23 @@ mod tests {
             untaxed.after_tax_portfolio_value(300000.0, 200000.0),
             200000.0
         );
+    }
+
+    #[test]
+    fn test_validation() {
+        assert!(InvestmentParameters::new().is_valid());
+        let edits: [fn(&mut InvestmentParameters); 5] = [
+            |p| p.annual_return_rate = 500.0,
+            |p| p.analysis_years = 0,
+            |p| p.analysis_years = 31,
+            |p| p.inflation_rate = 21.0,
+            |p| p.capital_gains_tax_rate = -1.0,
+        ];
+        for edit in edits {
+            let mut params = InvestmentParameters::new();
+            edit(&mut params);
+            assert!(!params.is_valid(), "{params:?}");
+        }
     }
 
     #[test]

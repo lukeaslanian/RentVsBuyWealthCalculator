@@ -74,7 +74,7 @@ pub fn SharedParamsPanel(
                         },
                         onblur: move |_| {
                             return_rate_focused.set(false);
-                            if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&return_rate_text()) {
+                            if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&return_rate_text(), return_rate) {
                                 let mut params = investment_params.write();
                                 params.annual_return_rate = v;
                             }
@@ -82,6 +82,7 @@ pub fn SharedParamsPanel(
                         oninput: move |evt| {
                             return_rate_text.set(evt.value());
                         },
+                        aria_label: "Investment Return Rate (%/year)",
                         title: "Expected annual return on investments (e.g., 7% for stock market)"
                     }
                     if !return_rate_valid {
@@ -124,6 +125,7 @@ pub fn SharedParamsPanel(
                                 params.analysis_years = v.clamp(AppConfig::MIN_ANALYSIS_YEARS, AppConfig::MAX_ANALYSIS_YEARS);
                             }
                         },
+                        aria_label: "Analysis Period (years)",
                         title: "Number of years to analyze (1-30)"
                     }
                     if !years_valid {
@@ -169,7 +171,7 @@ pub fn SharedParamsPanel(
                         },
                         onblur: move |_| {
                             inflation_focused.set(false);
-                            if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&inflation_text()) {
+                            if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&inflation_text(), inflation_rate) {
                                 let mut params = investment_params.write();
                                 params.inflation_rate = v;
                             }
@@ -177,6 +179,7 @@ pub fn SharedParamsPanel(
                         oninput: move |evt| {
                             inflation_text.set(evt.value());
                         },
+                        aria_label: "Inflation Rate (%/year)",
                         title: "Expected annual inflation rate (3% is 10-year US average)"
                     }
                     if !inflation_valid {
@@ -222,7 +225,7 @@ pub fn SharedParamsPanel(
                         },
                         onblur: move |_| {
                             cg_focused.set(false);
-                            if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&cg_text()) {
+                            if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&cg_text(), capital_gains_rate) {
                                 let mut params = investment_params.write();
                                 params.capital_gains_tax_rate = v;
                             }
@@ -230,6 +233,7 @@ pub fn SharedParamsPanel(
                         oninput: move |evt| {
                             cg_text.set(evt.value());
                         },
+                        aria_label: "Capital Gains Tax Rate (%)",
                         title: "Combined long-term capital gains rate (federal 0/15/20%, + 3.8% NIIT for high earners, + state; DC taxes gains as income at ~6-10%). Applied to investment gains when cashed out, and to home-sale gains above the $250k/$500k exclusion. Set 0 to ignore."
                     }
                     if !cg_valid {
@@ -238,7 +242,7 @@ pub fn SharedParamsPanel(
                         }
                     } else {
                         p { class: if dark_mode { "text-xs text-monokai-fgDim mt-1" } else { "text-xs text-monokaiLight-fgDim mt-1" },
-                            "Default 15% federal; add your state rate"
+                            "Federal + state (default: 15% + DC's 8.5%)"
                         }
                     }
                 }

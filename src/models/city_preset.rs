@@ -4,8 +4,9 @@ use super::property_data::{
 };
 use super::{
     FilingStatus, HpapRepayment, InvestmentParameters, PropertyData, RentalData,
-    DEFAULT_HOUSEHOLD_INCOME, DEFAULT_HPAP_HOUSEHOLD_SIZE, DEFAULT_HPAP_LIQUID_ASSETS,
-    DEFAULT_PMI_RATE_PERCENT, HPAP_MAX_CLOSING_COST_ASSISTANCE, HPAP_MIN_CONTRIBUTION,
+    CONDO_MAINTENANCE_PERCENT, DEFAULT_HOUSEHOLD_INCOME, DEFAULT_HPAP_HOUSEHOLD_SIZE,
+    DEFAULT_HPAP_LIQUID_ASSETS, DEFAULT_MARGINAL_TAX_RATE, DEFAULT_PMI_RATE_PERCENT,
+    FEDERAL_CAPITAL_GAINS_TAX_RATE, HPAP_MAX_CLOSING_COST_ASSISTANCE, HPAP_MIN_CONTRIBUTION,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,11 +24,15 @@ pub const DEFAULT_ASSESSMENT_CAP_PERCENT: f64 = 2.0;
 /// - San Francisco prices: spring/summer 2026 condo medians by bedroom (studio estimated)
 /// - DC and Boston prices: citywide 2026 condo medians (~$500K DC, ~$775K Boston);
 ///   the split by bedroom count is estimated
-/// - Property tax: DC Class 1 0.85%; SF FY2026-27 1.1816%; Boston FY2026 $12.40/$1,000
+/// - Property tax: DC Class 1 0.85% after the $95,100 (tax year 2027) homestead deduction,
+///   as an effective rate per price; SF FY2026-27 1.1816%; Boston FY2026 $12.40/$1,000
 ///   minus the ~$4,354 owner-occupant residential exemption (effective rate per price);
 ///   Manhattan ~0.9% effective (estimate)
+/// - Maintenance: 0.5%, since every preset is a condo that also pays an HOA fee
 /// - Assessment caps: SF Prop 13 2%/yr; DC homestead 10%/yr; none for Boston/Manhattan
 /// - Loans above ~$1.2M are jumbo, so those presets use 20% down (no PMI)
+/// - State income tax: average rate for a single filer at the default income (2026 brackets);
+///   Manhattan includes the city tax, San Francisco the 1.3% SDI payroll tax (also deductible)
 /// - Appreciation and rent-growth rates are long-run assumptions, not current trends
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CityPreset {
@@ -62,6 +67,9 @@ pub struct CityPreset {
 
     // Effective state + local income tax rate (% of income) at the default household income
     pub state_income_tax_rate: f64,
+    /// State + local rate on investment gains at the default income (all four cities tax
+    /// long-term gains as income), added to the 15% federal rate
+    pub state_capital_gains_tax_rate: f64,
 
     // Investment parameters
     pub annual_return_rate: f64,
@@ -108,7 +116,7 @@ impl CityPreset {
             // Tax benefits - enabled by default, user can disable
             enable_tax_benefits: true,
             filing_status: FilingStatus::Single,
-            marginal_tax_rate: 22.0,
+            marginal_tax_rate: DEFAULT_MARGINAL_TAX_RATE,
             other_itemized_deductions: 0.0,
             hoa_deduction_percent: 0.0,
             household_income: DEFAULT_HOUSEHOLD_INCOME,
@@ -140,9 +148,17 @@ impl CityPreset {
         }
     }
 
+    /// Combined federal, state and local long-term capital gains rate
+    pub fn capital_gains_tax_rate(&self) -> f64 {
+        FEDERAL_CAPITAL_GAINS_TAX_RATE + self.state_capital_gains_tax_rate
+    }
+
     /// Convert to InvestmentParameters
     pub fn to_investment_parameters(&self) -> InvestmentParameters {
-        InvestmentParameters::with_values(self.annual_return_rate, 30)
+        InvestmentParameters {
+            capital_gains_tax_rate: self.capital_gains_tax_rate(),
+            ..InvestmentParameters::with_values(self.annual_return_rate, 30)
+        }
     }
 
     // ===== WASHINGTON DC PRESETS =====
@@ -154,10 +170,10 @@ impl CityPreset {
             home_price: 325000.0,
             down_payment_percent: 3.0,
             interest_rate: default_interest_rate(),
-            property_tax_rate: 0.85,
+            property_tax_rate: 0.60,
             assessment_cap_percent: Some(10.0),
             home_insurance_annual: 1200.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 450.0,
             included_utilities: 0.0,
             non_included_utilities: 150.0,
@@ -173,6 +189,7 @@ impl CityPreset {
             renters_insurance: 20.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 6.5,
+            state_capital_gains_tax_rate: 8.5,
             annual_return_rate: 7.0,
         }
     }
@@ -184,10 +201,10 @@ impl CityPreset {
             home_price: 425000.0,
             down_payment_percent: 3.0,
             interest_rate: default_interest_rate(),
-            property_tax_rate: 0.85,
+            property_tax_rate: 0.66,
             assessment_cap_percent: Some(10.0),
             home_insurance_annual: 1400.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 550.0,
             included_utilities: 0.0,
             non_included_utilities: 175.0,
@@ -203,6 +220,7 @@ impl CityPreset {
             renters_insurance: 22.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 6.5,
+            state_capital_gains_tax_rate: 8.5,
             annual_return_rate: 7.0,
         }
     }
@@ -214,10 +232,10 @@ impl CityPreset {
             home_price: 575000.0,
             down_payment_percent: 3.0,
             interest_rate: default_interest_rate(),
-            property_tax_rate: 0.85,
+            property_tax_rate: 0.71,
             assessment_cap_percent: Some(10.0),
             home_insurance_annual: 1700.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 650.0,
             included_utilities: 0.0,
             non_included_utilities: 200.0,
@@ -233,6 +251,7 @@ impl CityPreset {
             renters_insurance: 25.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 6.5,
+            state_capital_gains_tax_rate: 8.5,
             annual_return_rate: 7.0,
         }
     }
@@ -244,10 +263,10 @@ impl CityPreset {
             home_price: 750000.0,
             down_payment_percent: 3.0,
             interest_rate: default_interest_rate(),
-            property_tax_rate: 0.85,
+            property_tax_rate: 0.74,
             assessment_cap_percent: Some(10.0),
             home_insurance_annual: 2100.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 800.0,
             included_utilities: 0.0,
             non_included_utilities: 250.0,
@@ -263,6 +282,7 @@ impl CityPreset {
             renters_insurance: 30.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 6.5,
+            state_capital_gains_tax_rate: 8.5,
             annual_return_rate: 7.0,
         }
     }
@@ -279,7 +299,7 @@ impl CityPreset {
             property_tax_rate: 0.32,
             assessment_cap_percent: None,
             home_insurance_annual: 1400.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 400.0,
             included_utilities: 0.0,
             non_included_utilities: 175.0,
@@ -295,6 +315,7 @@ impl CityPreset {
             renters_insurance: 25.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 4.9,
+            state_capital_gains_tax_rate: 5.0,
             annual_return_rate: 7.0,
         }
     }
@@ -309,7 +330,7 @@ impl CityPreset {
             property_tax_rate: 0.54,
             assessment_cap_percent: None,
             home_insurance_annual: 1600.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 500.0,
             included_utilities: 0.0,
             non_included_utilities: 185.0,
@@ -325,6 +346,7 @@ impl CityPreset {
             renters_insurance: 27.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 4.9,
+            state_capital_gains_tax_rate: 5.0,
             annual_return_rate: 7.0,
         }
     }
@@ -339,7 +361,7 @@ impl CityPreset {
             property_tax_rate: 0.73,
             assessment_cap_percent: None,
             home_insurance_annual: 1900.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 600.0,
             included_utilities: 0.0,
             non_included_utilities: 200.0,
@@ -355,6 +377,7 @@ impl CityPreset {
             renters_insurance: 30.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 4.9,
+            state_capital_gains_tax_rate: 5.0,
             annual_return_rate: 7.0,
         }
     }
@@ -369,7 +392,7 @@ impl CityPreset {
             property_tax_rate: 0.86,
             assessment_cap_percent: None,
             home_insurance_annual: 2300.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 750.0,
             included_utilities: 0.0,
             non_included_utilities: 225.0,
@@ -385,6 +408,7 @@ impl CityPreset {
             renters_insurance: 35.0,
             rent_increase_rate: 4.0,
             state_income_tax_rate: 4.9,
+            state_capital_gains_tax_rate: 5.0,
             annual_return_rate: 7.0,
         }
     }
@@ -401,7 +425,7 @@ impl CityPreset {
             property_tax_rate: 0.9,
             assessment_cap_percent: None,
             home_insurance_annual: 1500.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 900.0,
             included_utilities: 0.0,
             non_included_utilities: 175.0,
@@ -417,6 +441,7 @@ impl CityPreset {
             renters_insurance: 30.0,
             rent_increase_rate: 3.5,
             state_income_tax_rate: 8.9,
+            state_capital_gains_tax_rate: 9.8,
             annual_return_rate: 7.0,
         }
     }
@@ -431,7 +456,7 @@ impl CityPreset {
             property_tax_rate: 0.9,
             assessment_cap_percent: None,
             home_insurance_annual: 1800.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 1200.0,
             included_utilities: 0.0,
             non_included_utilities: 200.0,
@@ -447,6 +472,7 @@ impl CityPreset {
             renters_insurance: 32.0,
             rent_increase_rate: 3.5,
             state_income_tax_rate: 8.9,
+            state_capital_gains_tax_rate: 9.8,
             annual_return_rate: 7.0,
         }
     }
@@ -461,7 +487,7 @@ impl CityPreset {
             property_tax_rate: 0.9,
             assessment_cap_percent: None,
             home_insurance_annual: 2200.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 1600.0,
             included_utilities: 0.0,
             non_included_utilities: 225.0,
@@ -477,6 +503,7 @@ impl CityPreset {
             renters_insurance: 35.0,
             rent_increase_rate: 3.5,
             state_income_tax_rate: 8.9,
+            state_capital_gains_tax_rate: 9.8,
             annual_return_rate: 7.0,
         }
     }
@@ -491,7 +518,7 @@ impl CityPreset {
             property_tax_rate: 0.9,
             assessment_cap_percent: None,
             home_insurance_annual: 2800.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 2400.0,
             included_utilities: 0.0,
             non_included_utilities: 275.0,
@@ -507,6 +534,7 @@ impl CityPreset {
             renters_insurance: 40.0,
             rent_increase_rate: 3.5,
             state_income_tax_rate: 8.9,
+            state_capital_gains_tax_rate: 9.8,
             annual_return_rate: 7.0,
         }
     }
@@ -523,7 +551,7 @@ impl CityPreset {
             property_tax_rate: 1.18,
             assessment_cap_percent: Some(2.0),
             home_insurance_annual: 1500.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 500.0,
             included_utilities: 0.0,
             non_included_utilities: 160.0,
@@ -538,7 +566,8 @@ impl CityPreset {
             rent_non_included_utilities: 150.0,
             renters_insurance: 30.0,
             rent_increase_rate: 4.0,
-            state_income_tax_rate: 6.9,
+            state_income_tax_rate: 7.8,
+            state_capital_gains_tax_rate: 9.3,
             annual_return_rate: 7.0,
         }
     }
@@ -553,7 +582,7 @@ impl CityPreset {
             property_tax_rate: 1.18,
             assessment_cap_percent: Some(2.0),
             home_insurance_annual: 1800.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 600.0,
             included_utilities: 0.0,
             non_included_utilities: 170.0,
@@ -568,7 +597,8 @@ impl CityPreset {
             rent_non_included_utilities: 160.0,
             renters_insurance: 32.0,
             rent_increase_rate: 4.0,
-            state_income_tax_rate: 6.9,
+            state_income_tax_rate: 7.8,
+            state_capital_gains_tax_rate: 9.3,
             annual_return_rate: 7.0,
         }
     }
@@ -583,7 +613,7 @@ impl CityPreset {
             property_tax_rate: 1.18,
             assessment_cap_percent: Some(2.0),
             home_insurance_annual: 2100.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 700.0,
             included_utilities: 0.0,
             non_included_utilities: 180.0,
@@ -598,7 +628,8 @@ impl CityPreset {
             rent_non_included_utilities: 170.0,
             renters_insurance: 35.0,
             rent_increase_rate: 4.0,
-            state_income_tax_rate: 6.9,
+            state_income_tax_rate: 7.8,
+            state_capital_gains_tax_rate: 9.3,
             annual_return_rate: 7.0,
         }
     }
@@ -613,7 +644,7 @@ impl CityPreset {
             property_tax_rate: 1.18,
             assessment_cap_percent: Some(2.0),
             home_insurance_annual: 2500.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 850.0,
             included_utilities: 0.0,
             non_included_utilities: 200.0,
@@ -628,7 +659,8 @@ impl CityPreset {
             rent_non_included_utilities: 190.0,
             renters_insurance: 40.0,
             rent_increase_rate: 4.0,
-            state_income_tax_rate: 6.9,
+            state_income_tax_rate: 7.8,
+            state_capital_gains_tax_rate: 9.3,
             annual_return_rate: 7.0,
         }
     }
@@ -700,7 +732,7 @@ mod tests {
         let preset = CityPreset::dc_two_bedroom();
         let property_data = preset.to_property_data();
         assert_eq!(property_data.home_price, 575000.0);
-        assert_eq!(property_data.interest_rate, default_interest_rate()); // FRED rate at build time, or 5.99 fallback
+        assert_eq!(property_data.interest_rate, default_interest_rate()); // FRED rate at build time, or the build.rs fallback
     }
 
     #[test]

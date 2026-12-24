@@ -1,8 +1,22 @@
 use serde::{Deserialize, Serialize};
 
+/// Position right after closing, before the first month: "year 0" on the charts
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct StartingPoint {
+    pub buy_cost: f64,
+    pub rent_cost: f64,
+    pub home_equity: f64,
+    pub buy_portfolio: f64,
+    pub rent_portfolio: f64,
+    pub buy_wealth: f64,
+    pub rent_wealth: f64,
+}
+
 /// Stores all calculated financial outcomes from the analysis.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct FinancialResults {
+    pub start: StartingPoint,
+
     // All arrays are sized by the number of analysis years (yearly snapshots)
     pub buy_cumulative_costs: Vec<f64>,
     pub rent_cumulative_costs: Vec<f64>,
@@ -47,6 +61,7 @@ impl FinancialResults {
     pub fn new(years: usize) -> Self {
         let total_months = years * 12;
         Self {
+            start: StartingPoint::default(),
             buy_cumulative_costs: vec![0.0; years],
             rent_cumulative_costs: vec![0.0; years],
             home_equity: vec![0.0; years],

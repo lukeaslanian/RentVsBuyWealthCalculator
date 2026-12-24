@@ -45,6 +45,16 @@ impl CurrencyFormatter {
         let value = cleaned.parse::<f64>().ok()?;
         value.is_finite().then_some(value)
     }
+
+    /// Parse an input when the user leaves it. `original` is the value the field was filled
+    /// with on focus; returns None if the text is unchanged, so clicking or tabbing through a
+    /// field never writes a value back (e.g., a $0 PMI amount would reset the PMI rate).
+    pub fn parse_edit(text: &str, original: f64) -> Option<f64> {
+        if text == original.to_string() {
+            return None;
+        }
+        Self::parse_input(text)
+    }
 }
 
 #[cfg(test)]
@@ -73,6 +83,18 @@ mod tests {
         assert_eq!(CurrencyFormatter::parse_input("inf"), None);
         assert_eq!(CurrencyFormatter::parse_input("-infinity"), None);
         assert_eq!(CurrencyFormatter::parse_input("NaN"), None);
+    }
+
+    #[test]
+    fn test_parse_edit_ignores_untouched_fields() {
+        let shown = 17250.0_f64 / 3.0;
+        assert_eq!(
+            CurrencyFormatter::parse_edit(&shown.to_string(), shown),
+            None
+        );
+        assert_eq!(CurrencyFormatter::parse_edit("0", 0.0), None);
+        assert_eq!(CurrencyFormatter::parse_edit("$8,000", 0.0), Some(8000.0));
+        assert_eq!(CurrencyFormatter::parse_edit("abc", 5.0), None);
     }
 
     #[test]

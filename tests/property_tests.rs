@@ -211,9 +211,9 @@ proptest! {
     /// Tax savings are never negative and never exceed the marginal rate times the
     /// housing deductions themselves
     #[test]
-    fn tax_savings_are_bounded(p in property_data(), year in 1usize..=30, interest in 0.0..200_000.0f64) {
+    fn tax_savings_are_bounded(p in property_data(), year in 1usize..=30, interest in 0.0..200_000.0f64, inflation in 1.0..5.0f64) {
         prop_assume!(p.is_valid());
-        let savings = p.calculate_annual_tax_savings(year, interest, p.home_price, p.hoa_fee * 12.0);
+        let savings = p.calculate_annual_tax_savings(year, interest, p.home_price, p.hoa_fee * 12.0, inflation);
         prop_assert!(savings >= 0.0);
         let property_tax = p.home_price * p.property_tax_rate / 100.0;
         let housing = interest + property_tax + p.hoa_fee * 12.0 * p.hoa_deduction_percent / 100.0;

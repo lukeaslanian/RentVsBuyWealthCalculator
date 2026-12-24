@@ -28,22 +28,11 @@ impl MonteCarloSimulator {
         }
     }
 
-    /// Run N simulations with randomized parameters
+    /// Run N simulations. Each one draws its rates once (see `RateRanges`) and holds them for
+    /// the whole period, so a draw stands for the average over the period, not for one year.
     ///
-    /// Variables that ARE varied (future uncertain rates):
-    /// - Home appreciation rate: ±4% absolute (can range from decline to boom)
-    /// - HOA/Condo fee increase rate: ±3% absolute (associations can be unpredictable)
-    /// - Maintenance costs %: ±1.5% absolute (unexpected repairs happen)
-    /// - Rent increase rate: ±3% absolute (rental market varies)
-    /// - Investment return rate: ±5% absolute (market volatility)
-    /// - Home insurance increase rate: ±2% absolute (implicit via varying annual cost growth)
-    ///
-    /// Variables that are NOT varied (known present values):
-    /// - Home price (you know what you're paying)
-    /// - Interest rate (locked in at closing)
-    /// - Property tax rate (set by jurisdiction)
-    /// - Starting rent (you know your current rent)
-    /// - Down payment (you decide this)
+    /// Home price, purchase and refinance rates, property tax rate, starting rent and
+    /// inflation stay as entered.
     pub fn run_simulation(&self, num_simulations: usize) -> SimulationResults {
         let mut buy_wins = 0;
         let mut rent_wins = 0;
@@ -51,12 +40,16 @@ impl MonteCarloSimulator {
         let mut rent_final_wealth = Vec::with_capacity(num_simulations);
 
         let mut rng = rand::thread_rng();
+        let ranges = RateRanges::new(
+            &self.base_property_data,
+            &self.base_rental_data,
+            &self.base_investment_params,
+        );
 
         for _ in 0..num_simulations {
             // Create varied parameters - only varying RATES, not fixed values
-            let varied_property = self.vary_property_data(&mut rng);
-            let varied_rental = self.vary_rental_data(&mut rng);
-            let varied_investment = self.vary_investment_params(&mut rng);
+            let (varied_property, varied_rental) = self.vary_property_and_rental(&mut rng, &ranges);
+            let varied_investment = self.vary_investment_params(&mut rng, &ranges);
 
             // Run analysis with varied parameters
             let mut engine = WealthAnalysisEngine::new(
@@ -91,64 +84,89 @@ impl MonteCarloSimulator {
         }
     }
 
-    fn vary_property_data<R: Rng>(&self, rng: &mut R) -> PropertyData {
-        let mut varied = self.base_property_data.clone();
+    fn vary_property_and_rental<R: Rng>(
+        &self,
+        rng: &mut R,
+        ranges: &RateRanges,
+    ) -> (PropertyData, RentalData) {
+        let mut property = self.base_property_data.clone();
+        let mut rental = self.base_rental_data.clone();
 
-        // DO NOT vary these fixed/known values:
-        // - home_price (known purchase price)
-        // - interest_rate (locked in at closing)
-        // - property_tax_rate (set by jurisdiction)
-        // - down_payment_percent (buyer's choice)
-        // - closing costs (known/estimated at purchase)
+        property.home_appreciation_rate = ranges.home_appreciation.draw(rng);
+        rental.rent_increase_rate = ranges.rent_increase.draw(rng);
+        property.hoa_fee_increase_rate = ranges.hoa_increase.draw(rng);
+        property.maintenance_percent = ranges.maintenance.draw(rng);
+        // Insurance varies by its premium: it then rises with inflation as usual
+        property.home_insurance_annual = ranges.home_insurance.draw(rng);
 
-        // VARY future uncertain rates:
-
-        // Home appreciation rate: ±4% absolute
-        // Can range from significant decline (-1%) to boom (+8%)
-        varied.home_appreciation_rate += rng.gen_range(-4.0..4.0);
-        // Clamp to reasonable bounds (-5% to 15%)
-        varied.home_appreciation_rate = varied.home_appreciation_rate.clamp(-5.0, 15.0);
-
-        // HOA/Condo fee increase rate: ±3% absolute
-        // Associations can raise fees unpredictably (special assessments, etc.)
-        varied.hoa_fee_increase_rate += rng.gen_range(-3.0..3.0);
-        varied.hoa_fee_increase_rate = varied.hoa_fee_increase_rate.clamp(0.0, 15.0);
-
-        // Maintenance costs %: ±1.5% absolute
-        // Unexpected repairs, aging systems, etc.
-        varied.maintenance_percent += rng.gen_range(-1.5..1.5);
-        varied.maintenance_percent = varied.maintenance_percent.clamp(0.0, 5.0);
-
-        // Home insurance can increase over time - vary the base by ±30%
-        // This simulates varying insurance cost trajectories
-        varied.home_insurance_annual *= 1.0 + rng.gen_range(-0.3..0.3);
-        varied.home_insurance_annual = varied.home_insurance_annual.max(0.0);
-
-        varied
+        (property, rental)
     }
 
-    fn vary_rental_data<R: Rng>(&self, rng: &mut R) -> RentalData {
-        let mut varied = self.base_rental_data.clone();
-
-        // DO NOT vary starting rent - that's a known value
-
-        // VARY the rent increase rate: ±3% absolute
-        // Rental market can be volatile - some years flat, some years big increases
-        varied.rent_increase_rate += rng.gen_range(-3.0..3.0);
-        varied.rent_increase_rate = varied.rent_increase_rate.clamp(0.0, 12.0);
-
-        varied
-    }
-
-    fn vary_investment_params<R: Rng>(&self, rng: &mut R) -> InvestmentParameters {
+    fn vary_investment_params<R: Rng>(
+        &self,
+        rng: &mut R,
+        ranges: &RateRanges,
+    ) -> InvestmentParameters {
         let mut varied = self.base_investment_params.clone();
-
-        // Investment return rate: ±5% absolute
-        // Stock market is volatile - can range from losses to strong gains
-        varied.annual_return_rate += rng.gen_range(-5.0..5.0);
-        varied.annual_return_rate = varied.annual_return_rate.clamp(-2.0, 15.0);
-
+        varied.annual_return_rate = ranges.investment_return.draw(rng);
         varied
+    }
+}
+
+/// An evenly likely range of values centered on the user's input
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ValueRange {
+    pub center: f64,
+    pub spread: f64,
+}
+
+impl ValueRange {
+    /// `center` ± `spread`. Near a limit the range shrinks evenly on both sides, so the average
+    /// stays at what the user entered (cutting off one side would shift it).
+    fn new(center: f64, spread: f64, min: f64, max: f64) -> Self {
+        let spread = spread.min(center - min).min(max - center).max(0.0);
+        Self { center, spread }
+    }
+
+    pub fn low(&self) -> f64 {
+        self.center - self.spread
+    }
+
+    pub fn high(&self) -> f64 {
+        self.center + self.spread
+    }
+
+    fn draw<R: Rng>(&self, rng: &mut R) -> f64 {
+        self.center + self.spread * rng.gen_range(-1.0..1.0)
+    }
+}
+
+/// The ranges each simulation draws from. The limits are the ones the inputs accept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RateRanges {
+    pub home_appreciation: ValueRange,
+    pub rent_increase: ValueRange,
+    pub investment_return: ValueRange,
+    pub hoa_increase: ValueRange,
+    pub maintenance: ValueRange,
+    pub home_insurance: ValueRange,
+}
+
+impl RateRanges {
+    pub fn new(
+        property: &PropertyData,
+        rental: &RentalData,
+        investment: &InvestmentParameters,
+    ) -> Self {
+        let insurance = property.home_insurance_annual;
+        Self {
+            home_appreciation: ValueRange::new(property.home_appreciation_rate, 4.0, -10.0, 50.0),
+            rent_increase: ValueRange::new(rental.rent_increase_rate, 3.0, 0.0, 50.0),
+            investment_return: ValueRange::new(investment.annual_return_rate, 5.0, -50.0, 50.0),
+            hoa_increase: ValueRange::new(property.hoa_fee_increase_rate, 3.0, 0.0, 50.0),
+            maintenance: ValueRange::new(property.maintenance_percent, 1.5, 0.0, 10.0),
+            home_insurance: ValueRange::new(insurance, insurance * 0.3, 0.0, f64::INFINITY),
+        }
     }
 }
 
@@ -166,6 +184,11 @@ impl SimulationResults {
     /// Get the percentage of simulations where buying won
     pub fn buy_win_percentage(&self) -> f64 {
         (self.buy_wins as f64 / self.num_simulations as f64) * 100.0
+    }
+
+    /// Get the percentage of simulations where renting won (ties count for neither side)
+    pub fn rent_win_percentage(&self) -> f64 {
+        (self.rent_wins as f64 / self.num_simulations as f64) * 100.0
     }
 
     /// Get average buy final wealth
@@ -283,6 +306,31 @@ mod tests {
         }
     }
 
+    fn default_ranges(edit: fn(&mut PropertyData, &mut InvestmentParameters)) -> RateRanges {
+        let (mut property, mut params) = (PropertyData::new(), InvestmentParameters::new());
+        edit(&mut property, &mut params);
+        RateRanges::new(&property, &RentalData::new(), &params)
+    }
+
+    #[test]
+    fn test_ranges_stay_centered_on_the_input() {
+        // 0.5% maintenance varies over 0-1%, not 0-2% with a higher average
+        let range = default_ranges(|_, _| {}).maintenance;
+        assert_eq!((range.low(), range.high()), (0.0, 1.0));
+        // No room below 0%: the user's own number is kept
+        let range = default_ranges(|p, _| p.maintenance_percent = 0.0).maintenance;
+        assert_eq!((range.low(), range.high()), (0.0, 0.0));
+        // Any return the input accepts is varied
+        let range = default_ranges(|_, i| i.annual_return_rate = 20.0).investment_return;
+        assert_eq!((range.low(), range.high()), (15.0, 25.0));
+
+        let mut rng = rand::thread_rng();
+        let draws: Vec<f64> = (0..20000).map(|_| range.draw(&mut rng)).collect();
+        assert!(draws.iter().all(|d| (15.0..=25.0).contains(d)));
+        let mean = draws.iter().sum::<f64>() / draws.len() as f64;
+        assert!((mean - 20.0).abs() < 0.15, "mean {mean}");
+    }
+
     #[test]
     fn test_simulation_results() {
         let results = SimulationResults {
@@ -294,6 +342,7 @@ mod tests {
         };
 
         assert_eq!(results.buy_win_percentage(), 60.0);
+        assert_eq!(results.rent_win_percentage(), 40.0);
         assert_eq!(results.avg_buy_wealth(), 500000.0);
         assert_eq!(results.avg_rent_wealth(), 400000.0);
     }

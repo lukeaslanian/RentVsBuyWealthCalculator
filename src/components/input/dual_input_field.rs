@@ -107,13 +107,14 @@ pub fn DualInputField(
                         },
                         onblur: move |_| {
                             percent_focused.set(false);
-                            if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&percent_text()) {
+                            if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&percent_text(), percent_value) {
                                 on_percent_change.call(v);
                             }
                         },
                         oninput: move |evt| {
                             percent_text.set(evt.value());
                         },
+                        aria_label: "{label} (%)",
                         title: "{tooltip}"
                     }
                     // Validation message for percentage
@@ -156,7 +157,7 @@ pub fn DualInputField(
                         } else {
                             if dollar_is_valid {
                                 if disable_dollar_input {
-                                    "w-full px-3 py-2 border border-monokaiLight-border bg-monokaiLight-bgAlt text-monokaiLight-fgDim rounded-md shadow-sm cursor-not-allowed"
+                                    "w-full px-3 py-2 border border-monokaiLight-border bg-monokaiLight-bgDark text-monokaiLight-fgDim rounded-md shadow-sm cursor-not-allowed"
                                 } else {
                                     "w-full px-3 py-2 border border-monokaiLight-border bg-monokaiLight-bg text-monokaiLight-fg rounded-md shadow-sm focus:ring-monokaiLight-blue focus:border-monokaiLight-blue"
                                 }
@@ -180,7 +181,7 @@ pub fn DualInputField(
                         onblur: move |_| {
                             dollar_focused.set(false);
                             if !disable_dollar_input {
-                                if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&dollar_text()) {
+                                if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&dollar_text(), dollar_value) {
                                     on_dollar_change.call(v);
                                 }
                             }
@@ -190,6 +191,7 @@ pub fn DualInputField(
                                 dollar_text.set(evt.value());
                             }
                         },
+                        aria_label: "{label} ($)",
                         title: if disable_dollar_input {
                             "Calculated value (read-only)"
                         } else {

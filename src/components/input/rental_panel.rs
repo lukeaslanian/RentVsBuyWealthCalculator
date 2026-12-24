@@ -131,6 +131,9 @@ pub fn RentalInputPanel(
                             }
                         }
                         button {
+                            role: "switch",
+                            aria_checked: rental_data.read().enable_broker_fee,
+                            aria_label: "Broker's Fee",
                             class: if rental_data.read().enable_broker_fee {
                                 "relative inline-flex h-6 w-11 items-center rounded-full bg-monokai-purple transition-colors"
                             } else {
@@ -293,13 +296,14 @@ fn InputField(
                 },
                 onblur: move |_| {
                     is_focused.set(false);
-                    if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&input_text()) {
+                    if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&input_text(), value) {
                         onchange.call(v);
                     }
                 },
                 oninput: move |evt| {
                     input_text.set(evt.value());
                 },
+                aria_label: "{label}",
                 title: "{tooltip}"
             }
             if !is_valid && !range_text.is_empty() {

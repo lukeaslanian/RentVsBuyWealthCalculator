@@ -39,10 +39,11 @@ Monte Carlo Panel:
 
 The calculator includes US tax benefit calculations following current tax law, **enabled by default**:
 
-- **Standard Deduction**: $16,100 (single) / $32,200 (married filing jointly), 2026 figures
+- **Standard Deduction**: $16,100 (single) / $32,200 (married filing jointly) in 2026, rising each year with your inflation rate
 - **SALT Cap**: State/local income tax and property tax share one cap: $40,400 in 2026, rising 1%/yr through 2029, then back to $10,000 in 2030. Above ~$505k of income the cap shrinks by 30% of the excess, never below $10,000. Household income and state income tax rate are inputs.
 - **Incremental Benefit**: The buyer is only credited with deductions that come from owning. State income tax or other deductions a renter would also itemize don't count.
-- **Mortgage Interest**: Fully deductible for loans up to $750,000
+- **Mortgage Interest**: Fully deductible for loans up to $750,000; on larger loans, only the interest on the first $750,000 counts
+- **PMI**: Deductible like mortgage interest, phasing out between $100,000 and $109,000 of income
 - **Itemized vs Standard**: Only provides benefit when itemized deductions exceed standard deduction
 - **HOA Fees**: Generally NOT deductible (default: 0%) unless you have a home office
 
@@ -52,7 +53,7 @@ This reflects the 2017 Tax Cuts and Jobs Act (TCJA) as extended and modified by 
 
 Total wealth is measured as if everything were sold and cashed out that year:
 
-- **Investment portfolios** (buyer's and renter's): gains above what was contributed are taxed at the capital gains rate you set (default 15%; add your state rate).
+- **Investment portfolios** (buyer's and renter's): gains above what was contributed are taxed at the capital gains rate you set (15% federal plus the state and city rate; the default is DC's 23.5%, and each city preset sets its own).
 - **Home sale**: profit above purchase price and closing costs is tax-free up to $250k (single) / $500k (joint) after 2 years of ownership. Anything above that is taxed at the same rate.
 
 ## Live Mortgage Rates
@@ -71,7 +72,7 @@ To use the current rate locally:
    dx serve
    ```
 
-Without the API key, the build uses a fallback rate of 5.99%. The key is read only at build time and never included in the app.
+Without the API key, the build uses a fallback rate of 7.15% (the Freddie Mac average on December 17, 2026). The key is read only at build time and never included in the app.
 
 ### For GitHub Pages Deployment
 
@@ -92,6 +93,10 @@ The GitHub Actions workflow passes the `FRED_API_KEY` repository secret to the b
    ```bash
    cargo install dioxus-cli
    ```
+4. **Install Node.js** (https://nodejs.org/), then the Tailwind CSS build tool. Run this once in the project folder; builds and tests fail without it:
+   ```bash
+   npm install
+   ```
 
 ## Development
 
@@ -107,7 +112,7 @@ The app will be available at `http://localhost:8080`
 dx build --release
 ```
 
-Output will be in the `dist/` directory.
+Output will be in `target/dx/rent-vs-buy-calculator/release/web/public/`.
 
 ## Project Structure
 
@@ -115,7 +120,7 @@ Output will be in the `dist/` directory.
 ├── Cargo.toml                  # Dependencies and configuration
 ├── build.rs                    # Build script (fetches FRED mortgage rates)
 ├── Dioxus.toml                 # Dioxus CLI configuration
-├── index.html                  # HTML template with Tailwind CSS
+├── index.html                  # HTML template
 ├── src/
 │   ├── main.rs                 # Entry point
 │   ├── lib.rs                  # Library root
@@ -127,12 +132,14 @@ Output will be in the `dist/` directory.
 │   │   └── city_preset.rs      # 16 city presets
 │   ├── calculators/            # Financial calculation engines
 │   │   ├── mortgage_calculator.rs
+│   │   ├── loan_schedule.rs
 │   │   ├── wealth_analysis_engine.rs
 │   │   ├── breakeven_analyzer.rs
 │   │   └── monte_carlo_simulator.rs
 │   ├── components/             # Dioxus UI components
 │   │   ├── app.rs
 │   │   ├── input/              # Input panels (with smart formatting)
+│   │   │   ├── city_selection_panel.rs
 │   │   │   ├── buying_panel.rs
 │   │   │   ├── rental_panel.rs
 │   │   │   ├── shared_params_panel.rs
@@ -141,8 +148,7 @@ Output will be in the `dist/` directory.
 │   │   └── monte_carlo_panel.rs
 │   └── utils/                  # Utilities
 │       ├── config.rs
-│       ├── currency_formatter.rs
-│       └── validator.rs
+│       └── currency_formatter.rs
 └── .github/workflows/
     └── deploy.yml              # GitHub Actions
 ```
@@ -157,7 +163,7 @@ Output will be in the `dist/` directory.
 
 ## Testing
 
-Run unit tests:
+Run all tests (after `npm install`):
 ```bash
 cargo test
 ```
@@ -166,11 +172,11 @@ cargo test
 
 The built application is a static site that can be deployed to GitHub Pages, Netlify, Vercel or other static hosting services.
 
-To do so, deploy the contents of the `dist/` directory.
+To do so, deploy the contents of the build output directory (see [Build for Production](#build-for-production)).
 
 ### GitHub Pages
 
-This repo includes a GitHub Actions workflow (`.github/workflows/deploy.yml`) that automatically builds and deploys to GitHub Pages on push to `main`.
+This repo includes a GitHub Actions workflow (`.github/workflows/deploy.yml`) that automatically builds and deploys to GitHub Pages on push to `main`, if the tests pass. The weekly mortgage rate update skips the tests and rebuilds the last version that passed them, so a failing test never blocks a new rate.
 
 **For live mortgage rates:** Add the `FRED_API_KEY` secret to your repository (see [Live Mortgage Rates](#live-mortgage-rates) section above).
 

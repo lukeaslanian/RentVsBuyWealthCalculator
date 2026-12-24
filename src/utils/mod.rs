@@ -1,4 +1,3 @@
-pub mod chartjs_bridge;
 mod config;
 mod currency_formatter;
 

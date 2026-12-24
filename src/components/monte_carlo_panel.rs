@@ -1,8 +1,9 @@
-use crate::calculators::{MonteCarloSimulator, SimulationResults};
+use super::results::chart_width;
+use crate::calculators::{MonteCarloSimulator, RateRanges, SimulationResults, ValueRange};
 use crate::models::{InvestmentParameters, PropertyData, RentalData};
 use crate::utils::CurrencyFormatter;
 use charming::{
-    component::{Axis, Grid, Legend, Title},
+    component::{Axis, Grid, Legend},
     element::{
         AxisLabel, AxisPointer, AxisPointerType, AxisType, ItemStyle, LineStyle, SplitLine,
         TextStyle, Tooltip, Trigger,
@@ -11,29 +12,6 @@ use charming::{
     Chart, WasmRenderer,
 };
 use dioxus::prelude::*;
-
-/// Get the width for Monte Carlo chart (single full-width chart)
-fn get_chart_width() -> u32 {
-    web_sys::window()
-        .and_then(|w| w.inner_width().ok())
-        .and_then(|w| w.as_f64())
-        .map(|w| {
-            let window_width = w as u32;
-            if window_width <= 320 {
-                window_width.saturating_sub(32).max(200)
-            } else if window_width < 480 {
-                window_width.saturating_sub(40).max(240)
-            } else if window_width < 640 {
-                window_width.saturating_sub(56).max(280)
-            } else if window_width < 1024 {
-                window_width.saturating_sub(80).max(350)
-            } else {
-                // Single chart - use more width but cap at reasonable max
-                window_width.saturating_sub(120).clamp(400, 900)
-            }
-        })
-        .unwrap_or(300)
-}
 
 #[component]
 pub fn MonteCarloPanel(
@@ -46,6 +24,9 @@ pub fn MonteCarloPanel(
     let mut simulation_results = use_signal(|| None);
     let mut is_running = use_signal(|| false);
     let mut progress = use_signal(|| 0.0f64);
+
+    let ranges = RateRanges::new(&property_data, &rental_data, &investment_params);
+    let has_refinance = property_data.enable_refinance;
 
     let run_simulation = move |_| {
         if is_running() {
@@ -122,15 +103,25 @@ pub fn MonteCarloPanel(
 
                 div { class: if dark_mode { "bg-monokai-bgLighter border border-monokai-bgLighter rounded-lg p-4 mb-4" } else { "bg-monokaiLight-bg border border-monokaiLight-border rounded-lg p-4 mb-4" },
                     p { class: if dark_mode { "text-xs text-monokai-fgMuted font-medium mb-2" } else { "text-xs text-monokaiLight-fgMuted font-medium mb-2" },
-                        "Future uncertain rates varied (known values like home price & interest rate stay fixed):"
+                        "Each simulation picks these at random, evenly within the range, and keeps them for the whole period:"
                     }
                     ul { class: if dark_mode { "text-xs text-monokai-fgMuted space-y-1 ml-4 list-disc" } else { "text-xs text-monokaiLight-fgMuted space-y-1 ml-4 list-disc" },
-                        li { "Home appreciation rate: ±4% (absolute)" }
-                        li { "HOA/Condo fee increase rate: ±3% (absolute)" }
-                        li { "Maintenance costs: ±1.5% (absolute)" }
-                        li { "Rent increase rate: ±3% (absolute)" }
-                        li { "Investment return rate: ±5% (absolute)" }
-                        li { "Home insurance: ±30%" }
+                        li { "Home appreciation: {format_range(ranges.home_appreciation)} a year" }
+                        li { "Rent increase: {format_range(ranges.rent_increase)} a year" }
+                        li { "Investment return: {format_range(ranges.investment_return)} a year" }
+                        li { "HOA/condo fee increase: {format_range(ranges.hoa_increase)} a year" }
+                        li { "Maintenance: {format_range(ranges.maintenance)} of the home's value a year" }
+                        li { "Home insurance: {CurrencyFormatter::format_currency(ranges.home_insurance.low())} to {CurrencyFormatter::format_currency(ranges.home_insurance.high())} in the first year" }
+                    }
+                    p { class: if dark_mode { "text-xs text-monokai-fgMuted mt-2" } else { "text-xs text-monokaiLight-fgMuted mt-2" },
+                        "Real rates change from year to year. Over long periods that averages out, but over short ones (about 10 years or less) the real range of outcomes is wider than shown here."
+                    }
+                    p { class: if dark_mode { "text-xs text-monokai-fgMuted mt-2" } else { "text-xs text-monokaiLight-fgMuted mt-2" },
+                        if has_refinance {
+                            "Everything else stays as you entered it, including the home price, mortgage and refinance rates, property tax rate and inflation."
+                        } else {
+                            "Everything else stays as you entered it, including the home price, mortgage rate, property tax rate and inflation."
+                        }
                     }
                 }
 
@@ -142,15 +133,8 @@ pub fn MonteCarloPanel(
 
                     div { class: "space-y-2",
                         SimulationOption {
-                            value: 100,
-                            label: "100 simulations (fast)",
-                            selected: selected_count() == 100,
-                            onselect: move |v| selected_count.set(v),
-                            dark_mode: dark_mode,
-                        }
-                        SimulationOption {
                             value: 1000,
-                            label: "1,000 simulations (recommended)",
+                            label: "1,000 simulations (recommended: within about 3 points)",
                             selected: selected_count() == 1000,
                             onselect: move |v| selected_count.set(v),
                             dark_mode: dark_mode,
@@ -272,7 +256,7 @@ fn SimulationResultsDisplay(
     #[props(default = false)] dark_mode: bool,
 ) -> Element {
     let buy_win_pct = results.buy_win_percentage();
-    let rent_win_pct = 100.0 - buy_win_pct;
+    let rent_win_pct = results.rent_win_percentage();
     let avg_buy = results.avg_buy_wealth();
     let avg_rent = results.avg_rent_wealth();
 
@@ -344,16 +328,16 @@ fn SimulationResultsDisplay(
                         // Win percentage bars
                         div {
                             div { class: "flex justify-between items-center mb-1",
-                                span { class: "text-sm font-medium text-monokai-green",
+                                span { class: if dark_mode { "text-sm font-medium text-monokai-green" } else { "text-sm font-medium text-monokaiLight-green" },
                                     "Buying Wins:"
                                 }
-                                span { class: "text-sm font-bold text-monokai-green",
+                                span { class: if dark_mode { "text-sm font-bold text-monokai-green" } else { "text-sm font-bold text-monokaiLight-green" },
                                     "{buy_wins_formatted} ({buy_win_pct:.1}%)"
                                 }
                             }
                             div { class: if dark_mode { "w-full bg-monokai-bgLighter rounded-full h-4" } else { "w-full bg-monokaiLight-border rounded-full h-4" },
                                 div {
-                                    class: "bg-monokai-green h-4 rounded-full transition-all",
+                                    class: if dark_mode { "bg-monokai-green h-4 rounded-full transition-all" } else { "bg-monokaiLight-green h-4 rounded-full transition-all" },
                                     style: "width: {buy_win_pct}%",
                                 }
                             }
@@ -361,16 +345,16 @@ fn SimulationResultsDisplay(
 
                         div {
                             div { class: "flex justify-between items-center mb-1",
-                                span { class: "text-sm font-medium text-monokai-red",
+                                span { class: if dark_mode { "text-sm font-medium text-monokai-red" } else { "text-sm font-medium text-monokaiLight-red" },
                                     "Renting Wins:"
                                 }
-                                span { class: "text-sm font-bold text-monokai-red",
+                                span { class: if dark_mode { "text-sm font-bold text-monokai-red" } else { "text-sm font-bold text-monokaiLight-red" },
                                     "{rent_wins_formatted} ({rent_win_pct:.1}%)"
                                 }
                             }
                             div { class: if dark_mode { "w-full bg-monokai-bgLighter rounded-full h-4" } else { "w-full bg-monokaiLight-border rounded-full h-4" },
                                 div {
-                                    class: "bg-monokai-red h-4 rounded-full transition-all",
+                                    class: if dark_mode { "bg-monokai-red h-4 rounded-full transition-all" } else { "bg-monokaiLight-red h-4 rounded-full transition-all" },
                                     style: "width: {rent_win_pct}%",
                                 }
                             }
@@ -406,7 +390,12 @@ fn SimulationResultsDisplay(
                         div { class: if dark_mode { "flex justify-between border-t border-monokai-bgLighter pt-2" } else { "flex justify-between border-t border-monokaiLight-border pt-2" },
                             span { class: if dark_mode { "text-sm font-medium text-monokai-fgMuted" } else { "text-sm font-medium text-monokaiLight-fgMuted" }, "Avg. Difference:" }
                             span {
-                                class: if avg_buy > avg_rent { "text-sm font-bold text-monokai-green" } else { "text-sm font-bold text-monokai-red" },
+                                class: match (avg_buy > avg_rent, dark_mode) {
+                                    (true, true) => "text-sm font-bold text-monokai-green",
+                                    (true, false) => "text-sm font-bold text-monokaiLight-green",
+                                    (false, true) => "text-sm font-bold text-monokai-red",
+                                    (false, false) => "text-sm font-bold text-monokaiLight-red",
+                                },
                                 "{CurrencyFormatter::format_currency(avg_buy - avg_rent)}"
                             }
                         }
@@ -495,10 +484,10 @@ fn StatRow(label: String, value: f64, #[props(default = false)] dark_mode: bool)
 
 #[component]
 fn HistogramChart(data: Vec<f64>, #[props(default = false)] dark_mode: bool) -> Element {
-    use_effect(move || {
-        let data = data.clone();
+    // Props aren't signals, so list them as dependencies to redraw when they change
+    use_effect(use_reactive((&data, &dark_mode), |(data, dark_mode)| {
         draw_histogram(&data, dark_mode);
-    });
+    }));
 
     rsx! {
         div { class: if dark_mode { "bg-monokai-bgLight rounded-lg shadow-md p-6" } else { "bg-monokaiLight-bgLight rounded-lg shadow-md p-6" },
@@ -512,7 +501,7 @@ fn HistogramChart(data: Vec<f64>, #[props(default = false)] dark_mode: bool) -> 
 
             div {
                 id: "monte-carlo-histogram",
-                style: "width: 100%; min-height: 300px; max-height: 500px;",
+                style: "width: 100%; min-height: 200px; max-height: 500px;",
                 class: if dark_mode { "rounded" } else { "border border-monokaiLight-border rounded" },
             }
         }
@@ -563,6 +552,42 @@ fn calculate_stats(data: &[f64]) -> Stats {
     }
 }
 
+/// Counts of values in about 50 equal bins. $0 is always a bin edge, so no bar mixes runs
+/// where buying won with runs where renting won.
+struct Histogram {
+    first_edge: f64,
+    bin_width: f64,
+    counts: Vec<i32>,
+}
+
+impl Histogram {
+    fn new(data: &[f64]) -> Self {
+        let min = data.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = data.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let bin_width = ((max - min) / 50.0).max(1.0);
+        let first_bin = (min / bin_width).floor();
+        let num_bins = ((max / bin_width).floor() - first_bin) as usize + 1;
+        let mut counts = vec![0; num_bins];
+        for value in data {
+            counts[((value / bin_width).floor() - first_bin) as usize] += 1;
+        }
+        Self {
+            first_edge: first_bin * bin_width,
+            bin_width,
+            counts,
+        }
+    }
+
+    fn bin_center(&self, index: usize) -> f64 {
+        self.first_edge + (index as f64 + 0.5) * self.bin_width
+    }
+}
+
+/// A range of percentages, e.g. "-0.5% to 7.5%"
+fn format_range(range: ValueRange) -> String {
+    format!("{:.1}% to {:.1}%", range.low(), range.high())
+}
+
 fn draw_histogram(data: &[f64], dark_mode: bool) {
     // Theme colors
     const MONOKAI_BG: &str = "#2d2a2e";
@@ -593,53 +618,29 @@ fn draw_histogram(data: &[f64], dark_mode: bool) {
         return;
     }
 
-    let num_bins = 50;
-    let min = data.iter().cloned().fold(f64::INFINITY, f64::min);
-    let max = data.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let bin_width = (max - min) / num_bins as f64;
-
-    // Create histogram bins
-    let mut bins = vec![0i32; num_bins];
-    for &value in data {
-        let bin_index = ((value - min) / bin_width).floor() as usize;
-        let bin_index = bin_index.min(num_bins - 1);
-        bins[bin_index] += 1;
-    }
-
-    // Create bin labels (center of each bin)
-    let bin_labels: Vec<String> = (0..num_bins)
-        .map(|i| {
-            let center = min + (i as f64 + 0.5) * bin_width;
-            format_compact(center)
-        })
+    let histogram = Histogram::new(data);
+    let bin_labels: Vec<String> = (0..histogram.counts.len())
+        .map(|i| format_compact(histogram.bin_center(i)))
         .collect();
+    let label_interval = (histogram.counts.len() / 6).max(1);
 
-    // Create separate series for positive and negative values
-    let positive_data: Vec<i32> = bins
-        .iter()
-        .enumerate()
-        .map(|(i, &count)| {
-            let center = min + (i as f64 + 0.5) * bin_width;
-            if center >= 0.0 {
-                count
-            } else {
-                0
-            }
-        })
-        .collect();
-
-    let negative_data: Vec<i32> = bins
-        .iter()
-        .enumerate()
-        .map(|(i, &count)| {
-            let center = min + (i as f64 + 0.5) * bin_width;
-            if center < 0.0 {
-                count
-            } else {
-                0
-            }
-        })
-        .collect();
+    // Separate series for buy wins and rent wins, so each gets its own color
+    let counts_where = |buy_wins: bool| -> Vec<i32> {
+        histogram
+            .counts
+            .iter()
+            .enumerate()
+            .map(|(i, &count)| {
+                if (histogram.bin_center(i) >= 0.0) == buy_wins {
+                    count
+                } else {
+                    0
+                }
+            })
+            .collect()
+    };
+    let positive_data = counts_where(true);
+    let negative_data = counts_where(false);
 
     let positive_bar = Bar::new()
         .name("Buy Wins")
@@ -653,12 +654,6 @@ fn draw_histogram(data: &[f64], dark_mode: bool) {
 
     let chart = Chart::new()
         .background_color(bg_color)
-        .title(
-            Title::new()
-                .text("Wealth Difference Distribution")
-                .left("center")
-                .text_style(TextStyle::new().color(text_color).font_size(18)),
-        )
         .tooltip(
             Tooltip::new()
                 .trigger(Trigger::Axis)
@@ -666,23 +661,30 @@ fn draw_histogram(data: &[f64], dark_mode: bool) {
         )
         .legend(
             Legend::new()
-                .top("top")
+                .top(8)
                 .right("5%")
                 .text_style(TextStyle::new().color(text_color)),
         )
-        .grid(Grid::new().left("8%").right("4%").top("20%").bottom("18%"))
+        .grid(
+            Grid::new()
+                .left("4%")
+                .right("4%")
+                .top(60)
+                .bottom(45)
+                .contain_label(true),
+        )
         .x_axis(
             Axis::new()
                 .type_(AxisType::Category)
                 .data(bin_labels)
                 .name("Wealth Difference (Buy - Rent)")
                 .name_location(charming::element::NameLocation::Middle)
-                .name_gap(35)
+                .name_gap(50)
                 .name_text_style(TextStyle::new().color(text_color).font_size(14))
                 .axis_label(
                     AxisLabel::new()
                         .color(text_color)
-                        .interval(9)
+                        .interval(label_interval as f64)
                         .rotate(45)
                         .font_size(11),
                 ),
@@ -698,7 +700,7 @@ fn draw_histogram(data: &[f64], dark_mode: bool) {
         .series(negative_bar)
         .series(positive_bar);
 
-    let width = get_chart_width();
+    let width = chart_width("monte-carlo-histogram");
     let height = if width < 300 {
         (width as f32 * 0.8).min(240.0) as u32
     } else if width < 400 {
@@ -745,7 +747,28 @@ fn format_with_commas(n: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_compact;
+    use super::{format_compact, Histogram};
+
+    #[test]
+    fn test_histogram_never_mixes_wins_and_losses() {
+        let data: Vec<f64> = (-370..=1234).map(|v| v as f64 * 1000.0 + 7.0).collect();
+        let histogram = Histogram::new(&data);
+        assert_eq!(histogram.counts.iter().sum::<i32>() as usize, data.len());
+        assert!((50..=52).contains(&histogram.counts.len()));
+        let buy_wins: i32 = histogram
+            .counts
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| histogram.bin_center(*i) >= 0.0)
+            .map(|(_, count)| count)
+            .sum();
+        assert_eq!(
+            buy_wins as usize,
+            data.iter().filter(|v| **v >= 0.0).count()
+        );
+        // Identical results still draw one bar
+        assert_eq!(Histogram::new(&[5.0, 5.0]).counts, vec![2]);
+    }
 
     #[test]
     fn test_format_compact() {

@@ -1,3 +1,4 @@
+use super::mortgage_calculator::deductible_interest;
 use super::MortgageCalculator;
 use crate::models::{HpapAtRefinance, PropertyData, RefinanceCostPayment, RefinanceTerm};
 use crate::utils::AppConfig;
@@ -194,6 +195,23 @@ impl LoanSchedule {
             .map(|month| self.interest_in_month(month))
             .sum()
     }
+
+    /// The part of `interest_paid_in_year` that is tax deductible: only interest on the first
+    /// $750,000 owed counts
+    pub fn deductible_interest_in_year(&self, year: usize) -> f64 {
+        if year == 0 {
+            return 0.0;
+        }
+        let start = (year - 1) * AppConfig::MONTHS_PER_YEAR + 1;
+        (start..start + AppConfig::MONTHS_PER_YEAR)
+            .map(|month| {
+                deductible_interest(
+                    self.interest_in_month(month),
+                    self.remaining_balance(month - 1),
+                )
+            })
+            .sum()
+    }
 }
 
 fn loan_months(years: usize) -> usize {
@@ -290,6 +308,19 @@ mod tests {
         assert_eq!(schedule.monthly_payment(241), 0.0);
         assert!(schedule.remaining_balance(240).abs() < 1e-6);
         assert_eq!(schedule.interest_paid_in_year(21), 0.0);
+    }
+
+    #[test]
+    fn test_deductible_interest_is_limited_to_750k_of_loan() {
+        let mut data = refi_data();
+        data.home_price = 2_000_000.0; // $1.94M loan at 7%, refinanced to 5% after year 5
+        let schedule = LoanSchedule::from_property_data(&data);
+        assert!((schedule.deductible_interest_in_year(1) - 52500.0).abs() < 1e-6);
+        assert!((schedule.deductible_interest_in_year(6) - 37500.0).abs() < 1e-6);
+        // Once the balance is under $750k, all interest counts
+        let last = schedule.interest_paid_in_year(30);
+        assert!((schedule.deductible_interest_in_year(30) - last).abs() < 1e-6);
+        assert_eq!(schedule.deductible_interest_in_year(0), 0.0);
     }
 
     #[test]

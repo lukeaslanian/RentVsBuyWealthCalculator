@@ -6,6 +6,6 @@ mod wealth_analysis_engine;
 
 pub use breakeven_analyzer::BreakEvenAnalyzer;
 pub use loan_schedule::{LoanSchedule, RefinancePlan};
-pub use monte_carlo_simulator::{MonteCarloSimulator, SimulationResults};
+pub use monte_carlo_simulator::{MonteCarloSimulator, RateRanges, SimulationResults, ValueRange};
 pub use mortgage_calculator::MortgageCalculator;
 pub use wealth_analysis_engine::WealthAnalysisEngine;

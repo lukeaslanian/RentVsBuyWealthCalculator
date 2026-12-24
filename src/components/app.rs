@@ -14,38 +14,43 @@ pub fn App() -> Element {
     let mut results = use_signal(|| None::<FinancialResults>);
     let mut active_tab = use_signal(|| 0);
     let mut error_message = use_signal(|| None::<String>);
+    // Kept here so the selection survives switching tabs
+    let mut selected_city = use_signal(|| NO_SELECTION.to_string());
+    let mut selected_bedrooms = use_signal(|| NO_SELECTION.to_string());
     let mut dark_mode = use_signal(|| true); // Dark mode enabled by default
 
-    // Calculate handler
-    let calculate = move |_| {
-        let prop = property_data.read();
-        let rent = rental_data.read();
+    // Checks all inputs. If any are out of range, shows what to fix on the Input tab.
+    let mut inputs_ok = move || {
+        let problem = if !property_data.read().is_valid() {
+            Some("Invalid property data. Please check the fields marked in red.")
+        } else if !rental_data.read().is_valid() {
+            Some("Invalid rental data. Please check the fields marked in red.")
+        } else if !investment_params.read().is_valid() {
+            Some("Invalid shared parameters. Please check the fields marked in red.")
+        } else {
+            None
+        };
+        error_message.set(problem.map(str::to_string));
+        if problem.is_some() {
+            active_tab.set(0);
+        }
+        problem.is_none()
+    };
 
-        // Validate inputs
-        if !prop.is_valid() {
-            error_message.set(Some(
-                "Invalid property data. Please check all fields.".to_string(),
-            ));
+    // Runs the analysis on the current inputs and opens the Results tab. Used by both the
+    // Calculate button and the tab itself, so the results always match the inputs.
+    let mut show_results = move || {
+        if !inputs_ok() {
             return;
         }
-        if !rent.is_valid() {
-            error_message.set(Some(
-                "Invalid rental data. Please check all fields.".to_string(),
-            ));
-            return;
-        }
-
-        error_message.set(None);
-
-        // Run analysis
-        let mut engine =
-            WealthAnalysisEngine::new(prop.clone(), rent.clone(), investment_params.read().clone());
+        let mut engine = WealthAnalysisEngine::new(
+            property_data.read().clone(),
+            rental_data.read().clone(),
+            investment_params.read().clone(),
+        );
         engine.run_analysis();
-
-        if let Some(calc_results) = engine.results() {
-            results.set(Some(calc_results.clone()));
-            active_tab.set(1); // Switch to results tab
-        }
+        results.set(engine.results().cloned());
+        active_tab.set(1);
     };
 
     // Reset handler
@@ -53,6 +58,8 @@ pub fn App() -> Element {
         property_data.set(PropertyData::new());
         rental_data.set(RentalData::new());
         investment_params.set(InvestmentParameters::new());
+        selected_city.set(NO_SELECTION.to_string());
+        selected_bedrooms.set(NO_SELECTION.to_string());
         results.set(None);
         active_tab.set(0);
         error_message.set(None);
@@ -83,6 +90,7 @@ pub fn App() -> Element {
                         },
                         onclick: move |_| dark_mode.set(!dark_mode()),
                         title: if dark_mode() { "Switch to light mode" } else { "Switch to dark mode" },
+                        aria_label: if dark_mode() { "Switch to light mode" } else { "Switch to dark mode" },
                         if dark_mode() {
                             // Sun icon for light mode
                             svg {
@@ -121,7 +129,7 @@ pub fn App() -> Element {
             // Error message
             if let Some(err) = error_message.read().as_ref() {
                 div { class: "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4",
-                    div { class: if dark_mode() { "bg-monokai-bgLighter border-l-4 border-monokai-red p-4 rounded" } else { "bg-monokaiLight-bgDark border-l-4 border-monokaiLight-red p-4 rounded" },
+                    div { role: "alert", class: if dark_mode() { "bg-monokai-bgLighter border-l-4 border-monokai-red p-4 rounded" } else { "bg-monokaiLight-bgDark border-l-4 border-monokaiLight-red p-4 rounded" },
                         p { class: if dark_mode() { "text-sm text-monokai-red" } else { "text-sm text-monokaiLight-red" }, "{err}" }
                     }
                 }
@@ -131,8 +139,10 @@ pub fn App() -> Element {
             div { class: "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8",
                 // Tabs - traditional style with background
                 div { class: "mb-6",
-                    nav { class: "flex",
+                    nav { class: "flex", role: "tablist",
                         button {
+                            role: "tab",
+                            aria_selected: active_tab() == 0,
                             class: if active_tab() == 0 {
                                 if dark_mode() {
                                     "px-6 py-3 text-sm font-semibold bg-monokai-green text-monokai-bg rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokai-green"
@@ -150,6 +160,8 @@ pub fn App() -> Element {
                             "Input"
                         }
                         button {
+                            role: "tab",
+                            aria_selected: active_tab() == 1,
                             class: if active_tab() == 1 {
                                 if dark_mode() {
                                     "px-6 py-3 text-sm font-semibold bg-monokai-green text-monokai-bg rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokai-green ml-1"
@@ -163,29 +175,12 @@ pub fn App() -> Element {
                                     "px-6 py-3 text-sm font-medium bg-monokaiLight-bgDark text-monokaiLight-fgMuted rounded-t-lg border border-monokaiLight-border hover:bg-monokaiLight-bgHighlight hover:text-monokaiLight-fg transition ml-1"
                                 }
                             },
-                            onclick: move |_| {
-                                // Auto-calculate if no results yet
-                                if results.read().is_none() {
-                                    let prop = property_data.read();
-                                    let rent = rental_data.read();
-
-                                    if prop.is_valid() && rent.is_valid() {
-                                        let mut engine = WealthAnalysisEngine::new(
-                                            prop.clone(),
-                                            rent.clone(),
-                                            investment_params.read().clone()
-                                        );
-                                        engine.run_analysis();
-                                        if let Some(calc_results) = engine.results() {
-                                            results.set(Some(calc_results.clone()));
-                                        }
-                                    }
-                                }
-                                active_tab.set(1);
-                            },
+                            onclick: move |_| show_results(),
                             "Results"
                         }
                         button {
+                            role: "tab",
+                            aria_selected: active_tab() == 2,
                             class: if active_tab() == 2 {
                                 if dark_mode() {
                                     "px-6 py-3 text-sm font-semibold bg-monokai-green text-monokai-bg rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokai-green ml-1"
@@ -199,7 +194,11 @@ pub fn App() -> Element {
                                     "px-6 py-3 text-sm font-medium bg-monokaiLight-bgDark text-monokaiLight-fgMuted rounded-t-lg border border-monokaiLight-border hover:bg-monokaiLight-bgHighlight hover:text-monokaiLight-fg transition ml-1"
                                 }
                             },
-                            onclick: move |_| active_tab.set(2),
+                            onclick: move |_| {
+                                if inputs_ok() {
+                                    active_tab.set(2);
+                                }
+                            },
                             "Monte Carlo"
                         }
                     }
@@ -213,6 +212,8 @@ pub fn App() -> Element {
                         div { class: "space-y-6",
                             // City Selection
                             CitySelectionPanel {
+                                selected_city: selected_city,
+                                selected_bedrooms: selected_bedrooms,
                                 property_data: property_data,
                                 rental_data: rental_data,
                                 investment_params: investment_params,
@@ -245,7 +246,7 @@ pub fn App() -> Element {
                                     } else {
                                         "px-6 py-3 bg-monokaiLight-blue text-white font-semibold rounded-lg hover:opacity-90 shadow-sm"
                                     },
-                                    onclick: calculate,
+                                    onclick: move |_| show_results(),
                                     "Calculate"
                                 }
                                 button {
@@ -264,6 +265,7 @@ pub fn App() -> Element {
                         if let Some(calc_results) = results.read().as_ref() {
                             ResultsPanel {
                                 results: calc_results.clone(),
+                                inflation_rate: investment_params.read().inflation_rate,
                                 dark_mode: dark_mode(),
                             }
                         }

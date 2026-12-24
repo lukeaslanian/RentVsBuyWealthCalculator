@@ -1,3 +1,4 @@
+use crate::calculators::BreakEvenAnalyzer;
 use crate::models::FinancialResults;
 use charming::{
     component::{Axis, Grid, Legend, Title},
@@ -11,31 +12,23 @@ use charming::{
 };
 use dioxus::prelude::*;
 
-/// Get the width for charts based on window size, optimized for mobile
-fn get_chart_width() -> u32 {
+/// Width of the element a chart is drawn in, so the chart fills it on any screen
+pub(crate) fn chart_width(element_id: &str) -> u32 {
     web_sys::window()
-        .and_then(|w| w.inner_width().ok())
-        .and_then(|w| w.as_f64())
-        .map(|w| {
-            let window_width = w as u32;
-            if window_width <= 320 {
-                // Very small mobile: minimal padding
-                window_width.saturating_sub(32).max(200)
-            } else if window_width < 480 {
-                // Small mobile: tight padding
-                window_width.saturating_sub(40).max(240)
-            } else if window_width < 640 {
-                // Mobile: standard padding
-                window_width.saturating_sub(56).max(280)
-            } else if window_width < 1024 {
-                // Tablet: account for container padding
-                window_width.saturating_sub(80).max(350)
-            } else {
-                // Desktop: 2-column grid, so roughly half width minus gaps
-                ((window_width - 120) / 2).clamp(350, 550)
-            }
-        })
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(element_id))
+        .map(|element| element.client_width())
+        .and_then(|width| u32::try_from(width).ok())
+        .filter(|&width| width > 0)
         .unwrap_or(300)
+}
+
+/// Yearly chart points from a monthly series: the starting value (year 0), then the last
+/// month of each year, matching the year-by-year table.
+fn yearly_points(start: f64, monthly: &[f64]) -> Vec<f64> {
+    std::iter::once(start)
+        .chain(monthly.chunks_exact(12).map(|year| year[11]))
+        .collect()
 }
 
 // Monokai theme colors
@@ -65,7 +58,9 @@ pub fn ChartsGrid(results: FinancialResults, #[props(default = false)] dark_mode
                     chart_id: "cost-comparison",
                     title: "Chart 1: Cost Comparison",
                     description: "Total money spent on housing over time (mortgage, taxes, insurance, maintenance vs rent)",
+                    start1: results.start.buy_cost,
                     dataset1: results.monthly_buy_cumulative_costs.clone(),
+                    start2: results.start.rent_cost,
                     dataset2: results.monthly_rent_cumulative_costs.clone(),
                     label1: "Buy Costs",
                     label2: "Rent Costs",
@@ -79,7 +74,10 @@ pub fn ChartsGrid(results: FinancialResults, #[props(default = false)] dark_mode
                     chart_id: "total-wealth",
                     title: "Chart 2: Total Wealth Over Time",
                     description: "Net wealth comparison: buyer (equity + investments) vs renter (investments only). Higher line wins.",
+                    crossover_label: "Break-even Year",
+                    start1: results.start.buy_wealth,
                     dataset1: results.monthly_buy_total_wealth.clone(),
+                    start2: results.start.rent_wealth,
                     dataset2: results.monthly_rent_total_wealth.clone(),
                     label1: "Buy Total Wealth",
                     label2: "Rent Total Wealth",
@@ -93,7 +91,9 @@ pub fn ChartsGrid(results: FinancialResults, #[props(default = false)] dark_mode
                     chart_id: "buyer-wealth-components",
                     title: "Chart 3: Buyer Wealth Components",
                     description: "Buyer's wealth breakdown: home equity from mortgage paydown and appreciation plus investment portfolio",
+                    start1: results.start.home_equity,
                     dataset1: results.monthly_home_equity.clone(),
+                    start2: results.start.buy_portfolio,
                     dataset2: results.monthly_buy_investment_portfolio.clone(),
                     label1: "Home Equity",
                     label2: "Buy Investments",
@@ -107,7 +107,9 @@ pub fn ChartsGrid(results: FinancialResults, #[props(default = false)] dark_mode
                     chart_id: "monthly-costs",
                     title: "Chart 4: Monthly Costs Comparison",
                     description: "Monthly housing costs over time (buying increases with property taxes and HOA fees, renting increases with rent inflation)",
+                    start1: results.monthly_buy_costs[0],
                     dataset1: results.monthly_buy_costs.clone(),
+                    start2: results.monthly_rent_costs[0],
                     dataset2: results.monthly_rent_costs.clone(),
                     label1: "Buy Monthly Cost",
                     label2: "Rent Monthly Cost",
@@ -121,7 +123,9 @@ pub fn ChartsGrid(results: FinancialResults, #[props(default = false)] dark_mode
                     chart_id: "investment-portfolios",
                     title: "Chart 5: Investment Portfolios",
                     description: "Investment portfolio growth from monthly savings differences and down payment (renter invests saved down payment)",
+                    start1: results.start.buy_portfolio,
                     dataset1: results.monthly_buy_investment_portfolio.clone(),
+                    start2: results.start.rent_portfolio,
                     dataset2: results.monthly_rent_investment_portfolio.clone(),
                     label1: "Buy Investments",
                     label2: "Rent Investments",
@@ -139,160 +143,156 @@ fn CharmingLineChart(
     chart_id: String,
     title: String,
     description: String,
+    /// Values at year 0, right after closing
+    start1: f64,
+    start2: f64,
+    /// Monthly values
     dataset1: Vec<f64>,
     dataset2: Vec<f64>,
     label1: String,
     label2: String,
     color1: String,
     color2: String,
+    /// Text for the line marking the year the two series cross
+    #[props(default = "Crossover Year".to_string())]
+    crossover_label: String,
     #[props(default = false)] dark_mode: bool,
 ) -> Element {
     let chart_id_clone = chart_id.clone();
 
-    use_effect(move || {
-        let dataset1 = dataset1.clone();
-        let dataset2 = dataset2.clone();
-        let label1 = label1.clone();
-        let label2 = label2.clone();
-        let color1 = color1.clone();
-        let color2 = color2.clone();
-        let title = title.clone();
-        let chart_id = chart_id_clone.clone();
+    // Props aren't signals, so list them as dependencies to redraw when they change
+    let dependencies = (&start1, &start2, &dataset1, &dataset2, &dark_mode);
+    use_effect(use_reactive(
+        dependencies,
+        move |(start1, start2, dataset1, dataset2, dark_mode)| {
+            let label1 = label1.clone();
+            let label2 = label2.clone();
+            let color1 = color1.clone();
+            let color2 = color2.clone();
+            let title = title.clone();
+            let chart_id = chart_id_clone.clone();
 
-        let (bg_color, text_color, grid_color) = if dark_mode {
-            (MONOKAI_BG, MONOKAI_FG, "#524f53")
-        } else {
-            (LIGHT_BG, LIGHT_FG, "#dcdcdc")
-        };
+            let (bg_color, text_color, grid_color) = if dark_mode {
+                (MONOKAI_BG, MONOKAI_FG, "#524f53")
+            } else {
+                (LIGHT_BG, LIGHT_FG, "#dcdcdc")
+            };
 
-        let num_points = dataset1.len().min(dataset2.len());
-        let num_years = num_points.div_ceil(12);
+            let num_points = dataset1.len().min(dataset2.len());
+            let num_years = num_points.div_ceil(12);
 
-        // Create x-axis labels (years)
-        let x_labels: Vec<String> = (0..=num_years).map(|y| format!("{}", y)).collect();
+            // Create x-axis labels (years)
+            let x_labels: Vec<String> = (0..=num_years).map(|y| format!("{}", y)).collect();
 
-        // Sample data to yearly intervals for x-axis alignment
-        let yearly_data1: Vec<f64> = (0..=num_years)
-            .map(|y| {
-                let idx = (y * 12).min(num_points.saturating_sub(1));
-                dataset1.get(idx).copied().unwrap_or(0.0)
-            })
-            .collect();
+            let yearly_data1 = yearly_points(start1, &dataset1[..num_points]);
+            let yearly_data2 = yearly_points(start2, &dataset2[..num_points]);
 
-        let yearly_data2: Vec<f64> = (0..=num_years)
-            .map(|y| {
-                let idx = (y * 12).min(num_points.saturating_sub(1));
-                dataset2.get(idx).copied().unwrap_or(0.0)
-            })
-            .collect();
+            // First year the leader changes, from the same year-end values and rule as the
+            // break-even years on the results card
+            let crossover_year = BreakEvenAnalyzer::new(&yearly_data1[1..], &yearly_data2[1..])
+                .find_all_break_even_years()
+                .first()
+                .map(|&year| year as i32);
 
-        // Find crossover points
-        let mut crossover_year: Option<i32> = None;
-        for i in 1..yearly_data1.len() {
-            let diff_prev = yearly_data1[i - 1] - yearly_data2[i - 1];
-            let diff_curr = yearly_data1[i] - yearly_data2[i];
-            if diff_prev * diff_curr < 0.0 {
-                crossover_year = Some(i as i32);
-                break;
+            let mut line1 = Line::new()
+                .name(&label1)
+                .data(yearly_data1)
+                .symbol(Symbol::Circle)
+                .symbol_size(6)
+                .line_style(LineStyle::new().width(3))
+                .item_style(ItemStyle::new().color(color1.as_str()))
+                .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
+
+            // Add mark line for crossover if found
+            if let Some(year) = crossover_year {
+                line1 = line1.mark_line(
+                    MarkLine::new()
+                        .symbol(vec![Symbol::None, Symbol::None])
+                        .data(vec![MarkLineVariant::Simple(
+                            MarkLineData::new()
+                                .x_axis(year)
+                                .name(format!("{crossover_label}: {year}")),
+                        )])
+                        .label(charming::element::Label::new().formatter("{b}"))
+                        .line_style(
+                            LineStyle::new()
+                                .color(MONOKAI_YELLOW)
+                                .width(2)
+                                .type_(charming::element::LineStyleType::Dashed),
+                        ),
+                );
             }
-        }
 
-        let mut line1 = Line::new()
-            .name(&label1)
-            .data(yearly_data1)
-            .symbol(Symbol::Circle)
-            .symbol_size(6)
-            .line_style(LineStyle::new().width(3))
-            .item_style(ItemStyle::new().color(color1.as_str()))
-            .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
+            let line2 = Line::new()
+                .name(&label2)
+                .data(yearly_data2)
+                .symbol(Symbol::Circle)
+                .symbol_size(6)
+                .line_style(LineStyle::new().width(3))
+                .item_style(ItemStyle::new().color(color2.as_str()))
+                .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
 
-        // Add mark line for crossover if found
-        if let Some(year) = crossover_year {
-            line1 = line1.mark_line(
-                MarkLine::new()
-                    .symbol(vec![Symbol::None, Symbol::None])
-                    .data(vec![MarkLineVariant::Simple(
-                        MarkLineData::new()
-                            .x_axis(year)
-                            .name(format!("Break-even Year: {}", year)),
-                    )])
-                    .label(charming::element::Label::new().formatter("{b}"))
-                    .line_style(
-                        LineStyle::new()
-                            .color(MONOKAI_YELLOW)
-                            .width(2)
-                            .type_(charming::element::LineStyleType::Dashed),
-                    ),
-            );
-        }
+            let chart = Chart::new()
+                .background_color(bg_color)
+                .title(
+                    Title::new()
+                        .text(&title)
+                        .left("center")
+                        .text_style(TextStyle::new().color(text_color).font_size(16)),
+                )
+                .tooltip(
+                    Tooltip::new()
+                        .trigger(Trigger::Axis)
+                        .axis_pointer(AxisPointer::new().type_(AxisPointerType::Line)),
+                )
+                .legend(
+                    Legend::new()
+                        .top("bottom")
+                        .text_style(TextStyle::new().color(text_color)),
+                )
+                .grid(
+                    Grid::new()
+                        .left("15%")
+                        .right("5%")
+                        .top("18%")
+                        .bottom("18%")
+                        .contain_label(true),
+                )
+                .x_axis(
+                    Axis::new()
+                        .type_(AxisType::Category)
+                        .data(x_labels)
+                        .name("Year")
+                        .name_location(NameLocation::Middle)
+                        .name_gap(25)
+                        .axis_label(AxisLabel::new().color(text_color))
+                        .axis_pointer(AxisPointer::new().type_(AxisPointerType::Shadow)),
+                )
+                .y_axis(
+                    Axis::new()
+                        .type_(AxisType::Value)
+                        .axis_label(AxisLabel::new().color(text_color))
+                        .split_line(
+                            SplitLine::new().line_style(LineStyle::new().color(grid_color)),
+                        ),
+                )
+                .series(line1)
+                .series(line2);
 
-        let line2 = Line::new()
-            .name(&label2)
-            .data(yearly_data2)
-            .symbol(Symbol::Circle)
-            .symbol_size(6)
-            .line_style(LineStyle::new().width(3))
-            .item_style(ItemStyle::new().color(color2.as_str()))
-            .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
+            // Get width dynamically for responsive sizing
+            let width = chart_width(&chart_id);
+            let height = if width < 300 {
+                (width as f32 * 0.75) as u32 // Taller ratio for very small
+            } else if width < 400 {
+                (width as f32 * 0.7).min(280.0) as u32
+            } else {
+                (width as f32 * 0.6).min(350.0) as u32
+            };
 
-        let chart = Chart::new()
-            .background_color(bg_color)
-            .title(
-                Title::new()
-                    .text(&title)
-                    .left("center")
-                    .text_style(TextStyle::new().color(text_color).font_size(16)),
-            )
-            .tooltip(
-                Tooltip::new()
-                    .trigger(Trigger::Axis)
-                    .axis_pointer(AxisPointer::new().type_(AxisPointerType::Line)),
-            )
-            .legend(
-                Legend::new()
-                    .top("bottom")
-                    .text_style(TextStyle::new().color(text_color)),
-            )
-            .grid(
-                Grid::new()
-                    .left("15%")
-                    .right("5%")
-                    .top("18%")
-                    .bottom("18%")
-                    .contain_label(true),
-            )
-            .x_axis(
-                Axis::new()
-                    .type_(AxisType::Category)
-                    .data(x_labels)
-                    .name("Year")
-                    .name_location(NameLocation::Middle)
-                    .name_gap(25)
-                    .axis_label(AxisLabel::new().color(text_color))
-                    .axis_pointer(AxisPointer::new().type_(AxisPointerType::Shadow)),
-            )
-            .y_axis(
-                Axis::new()
-                    .type_(AxisType::Value)
-                    .axis_label(AxisLabel::new().color(text_color))
-                    .split_line(SplitLine::new().line_style(LineStyle::new().color(grid_color))),
-            )
-            .series(line1)
-            .series(line2);
-
-        // Get width dynamically for responsive sizing
-        let width = get_chart_width();
-        let height = if width < 300 {
-            (width as f32 * 0.75) as u32 // Taller ratio for very small
-        } else if width < 400 {
-            (width as f32 * 0.7).min(280.0) as u32
-        } else {
-            (width as f32 * 0.6).min(350.0) as u32
-        };
-
-        let renderer = WasmRenderer::new(width, height);
-        let _ = renderer.render(&chart_id, &chart);
-    });
+            let renderer = WasmRenderer::new(width, height);
+            let _ = renderer.render(&chart_id, &chart);
+        },
+    ));
 
     rsx! {
         div {
@@ -315,6 +315,10 @@ fn CharmingStackedAreaChart(
     chart_id: String,
     title: String,
     description: String,
+    /// Values at year 0, right after closing
+    start1: f64,
+    start2: f64,
+    /// Monthly values
     dataset1: Vec<f64>,
     dataset2: Vec<f64>,
     label1: String,
@@ -325,124 +329,117 @@ fn CharmingStackedAreaChart(
 ) -> Element {
     let chart_id_clone = chart_id.clone();
 
-    use_effect(move || {
-        let dataset1 = dataset1.clone();
-        let dataset2 = dataset2.clone();
-        let label1 = label1.clone();
-        let label2 = label2.clone();
-        let color1 = color1.clone();
-        let color2 = color2.clone();
-        let title = title.clone();
-        let chart_id = chart_id_clone.clone();
+    // Props aren't signals, so list them as dependencies to redraw when they change
+    let dependencies = (&start1, &start2, &dataset1, &dataset2, &dark_mode);
+    use_effect(use_reactive(
+        dependencies,
+        move |(start1, start2, dataset1, dataset2, dark_mode)| {
+            let label1 = label1.clone();
+            let label2 = label2.clone();
+            let color1 = color1.clone();
+            let color2 = color2.clone();
+            let title = title.clone();
+            let chart_id = chart_id_clone.clone();
 
-        let (bg_color, text_color, grid_color) = if dark_mode {
-            (MONOKAI_BG, MONOKAI_FG, "#524f53")
-        } else {
-            (LIGHT_BG, LIGHT_FG, "#dcdcdc")
-        };
+            let (bg_color, text_color, grid_color) = if dark_mode {
+                (MONOKAI_BG, MONOKAI_FG, "#524f53")
+            } else {
+                (LIGHT_BG, LIGHT_FG, "#dcdcdc")
+            };
 
-        let num_points = dataset1.len().min(dataset2.len());
-        let num_years = num_points.div_ceil(12);
+            let num_points = dataset1.len().min(dataset2.len());
+            let num_years = num_points.div_ceil(12);
 
-        // Create x-axis labels (years)
-        let x_labels: Vec<String> = (0..=num_years).map(|y| format!("{}", y)).collect();
+            // Create x-axis labels (years)
+            let x_labels: Vec<String> = (0..=num_years).map(|y| format!("{}", y)).collect();
 
-        // Sample data to yearly intervals
-        let yearly_data1: Vec<f64> = (0..=num_years)
-            .map(|y| {
-                let idx = (y * 12).min(num_points.saturating_sub(1));
-                dataset1.get(idx).copied().unwrap_or(0.0)
-            })
-            .collect();
+            let yearly_data1 = yearly_points(start1, &dataset1[..num_points]);
+            let yearly_data2 = yearly_points(start2, &dataset2[..num_points]);
 
-        let yearly_data2: Vec<f64> = (0..=num_years)
-            .map(|y| {
-                let idx = (y * 12).min(num_points.saturating_sub(1));
-                dataset2.get(idx).copied().unwrap_or(0.0)
-            })
-            .collect();
+            let area1 = Line::new()
+                .name(&label1)
+                .data(yearly_data1)
+                .stack("Total")
+                .area_style(AreaStyle::new().opacity(0.7))
+                .symbol(Symbol::Circle)
+                .symbol_size(4)
+                .line_style(LineStyle::new().width(2))
+                .item_style(ItemStyle::new().color(color1.as_str()))
+                .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
 
-        let area1 = Line::new()
-            .name(&label1)
-            .data(yearly_data1)
-            .stack("Total")
-            .area_style(AreaStyle::new().opacity(0.7))
-            .symbol(Symbol::Circle)
-            .symbol_size(4)
-            .line_style(LineStyle::new().width(2))
-            .item_style(ItemStyle::new().color(color1.as_str()))
-            .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
+            let area2 = Line::new()
+                .name(&label2)
+                .data(yearly_data2)
+                .stack("Total")
+                .area_style(AreaStyle::new().opacity(0.7))
+                .symbol(Symbol::Circle)
+                .symbol_size(4)
+                .line_style(LineStyle::new().width(2))
+                .item_style(ItemStyle::new().color(color2.as_str()))
+                .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
 
-        let area2 = Line::new()
-            .name(&label2)
-            .data(yearly_data2)
-            .stack("Total")
-            .area_style(AreaStyle::new().opacity(0.7))
-            .symbol(Symbol::Circle)
-            .symbol_size(4)
-            .line_style(LineStyle::new().width(2))
-            .item_style(ItemStyle::new().color(color2.as_str()))
-            .emphasis(Emphasis::new().focus(EmphasisFocus::Series));
+            let chart = Chart::new()
+                .background_color(bg_color)
+                .title(
+                    Title::new()
+                        .text(&title)
+                        .left("center")
+                        .text_style(TextStyle::new().color(text_color).font_size(16)),
+                )
+                .tooltip(
+                    Tooltip::new()
+                        .trigger(Trigger::Axis)
+                        .axis_pointer(AxisPointer::new().type_(AxisPointerType::Line)),
+                )
+                .legend(
+                    Legend::new()
+                        .top("bottom")
+                        .text_style(TextStyle::new().color(text_color)),
+                )
+                .grid(
+                    Grid::new()
+                        .left("15%")
+                        .right("5%")
+                        .top("18%")
+                        .bottom("18%")
+                        .contain_label(true),
+                )
+                .x_axis(
+                    Axis::new()
+                        .type_(AxisType::Category)
+                        .data(x_labels)
+                        .name("Year")
+                        .name_location(NameLocation::Middle)
+                        .name_gap(25)
+                        .boundary_gap(false)
+                        .axis_label(AxisLabel::new().color(text_color))
+                        .axis_pointer(AxisPointer::new().type_(AxisPointerType::Shadow)),
+                )
+                .y_axis(
+                    Axis::new()
+                        .type_(AxisType::Value)
+                        .axis_label(AxisLabel::new().color(text_color))
+                        .split_line(
+                            SplitLine::new().line_style(LineStyle::new().color(grid_color)),
+                        ),
+                )
+                .series(area1)
+                .series(area2);
 
-        let chart = Chart::new()
-            .background_color(bg_color)
-            .title(
-                Title::new()
-                    .text(&title)
-                    .left("center")
-                    .text_style(TextStyle::new().color(text_color).font_size(16)),
-            )
-            .tooltip(
-                Tooltip::new()
-                    .trigger(Trigger::Axis)
-                    .axis_pointer(AxisPointer::new().type_(AxisPointerType::Line)),
-            )
-            .legend(
-                Legend::new()
-                    .top("bottom")
-                    .text_style(TextStyle::new().color(text_color)),
-            )
-            .grid(
-                Grid::new()
-                    .left("15%")
-                    .right("5%")
-                    .top("18%")
-                    .bottom("18%")
-                    .contain_label(true),
-            )
-            .x_axis(
-                Axis::new()
-                    .type_(AxisType::Category)
-                    .data(x_labels)
-                    .name("Year")
-                    .name_location(NameLocation::Middle)
-                    .name_gap(25)
-                    .boundary_gap(false)
-                    .axis_label(AxisLabel::new().color(text_color))
-                    .axis_pointer(AxisPointer::new().type_(AxisPointerType::Shadow)),
-            )
-            .y_axis(
-                Axis::new()
-                    .type_(AxisType::Value)
-                    .axis_label(AxisLabel::new().color(text_color))
-                    .split_line(SplitLine::new().line_style(LineStyle::new().color(grid_color))),
-            )
-            .series(area1)
-            .series(area2);
+            // Get width dynamically for responsive sizing
+            let width = chart_width(&chart_id);
+            let height = if width < 300 {
+                (width as f32 * 0.75) as u32 // Taller ratio for very small
+            } else if width < 400 {
+                (width as f32 * 0.7).min(280.0) as u32
+            } else {
+                (width as f32 * 0.6).min(350.0) as u32
+            };
 
-        // Get width dynamically for responsive sizing
-        let width = get_chart_width();
-        let height = if width < 300 {
-            (width as f32 * 0.75) as u32 // Taller ratio for very small
-        } else if width < 400 {
-            (width as f32 * 0.7).min(280.0) as u32
-        } else {
-            (width as f32 * 0.6).min(350.0) as u32
-        };
-
-        let renderer = WasmRenderer::new(width, height);
-        let _ = renderer.render(&chart_id, &chart);
-    });
+            let renderer = WasmRenderer::new(width, height);
+            let _ = renderer.render(&chart_id, &chart);
+        },
+    ));
 
     rsx! {
         div {
@@ -457,5 +454,17 @@ fn CharmingStackedAreaChart(
                 class: if dark_mode { "rounded" } else { "border border-monokaiLight-border rounded" },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::yearly_points;
+
+    #[test]
+    fn test_yearly_points_are_year_end_months() {
+        let monthly: Vec<f64> = (1..=36).map(f64::from).collect();
+        assert_eq!(yearly_points(0.5, &monthly), vec![0.5, 12.0, 24.0, 36.0]);
+        assert_eq!(yearly_points(0.5, &[]), vec![0.5]);
     }
 }

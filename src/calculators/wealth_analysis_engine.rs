@@ -1,7 +1,9 @@
 use crate::calculators::{BreakEvenAnalyzer, LoanSchedule, RefinancePlan};
 #[cfg(test)]
 use crate::models::CityPreset;
-use crate::models::{FinancialResults, InvestmentParameters, PropertyData, RentalData};
+use crate::models::{
+    FinancialResults, InvestmentParameters, PropertyData, RentalData, StartingPoint,
+};
 use crate::utils::AppConfig;
 
 /// The main calculation engine that performs all financial analysis
@@ -38,7 +40,12 @@ impl WealthAnalysisEngine {
         // after a refinance if one is planned
         let schedule = LoanSchedule::from_property_data(&self.property_data);
         results.monthly_mortgage_payment = schedule.original_payment();
-        if let Some(plan) = schedule.refinance_plan() {
+        // A refinance after the analysis period never happens, so don't report one
+        let total_months = self.investment_params.analysis_years * AppConfig::MONTHS_PER_YEAR;
+        if let Some(plan) = schedule
+            .refinance_plan()
+            .filter(|plan| plan.after_month <= total_months)
+        {
             results.refinance_monthly_payment = Some(plan.new_payment);
             results.refinance_after_years = Some(plan.after_month / AppConfig::MONTHS_PER_YEAR);
         }
@@ -105,10 +112,20 @@ impl WealthAnalysisEngine {
         // Taxable assessed value: starts at the purchase price; with an assessment cap it is
         // reassessed once a year and can grow no faster than the cap
         let mut assessed_value = self.property_data.home_price;
+        // PMI paid and assessed value so far this year, for the year-end tax calculation
+        let mut pmi_this_year = 0.0;
+        let mut assessed_value_sum = 0.0;
         // Home value when refinancing (the new lender's appraisal, used for PMI)
         let mut refinance_home_value: Option<f64> = None;
         let monthly_appreciation_rate =
-            self.property_data.home_appreciation_rate / 100.0 / AppConfig::MONTHS_PER_YEAR as f64;
+            AppConfig::monthly_growth_rate(self.property_data.home_appreciation_rate);
+
+        results.start = self.starting_point(
+            buy_start_capital,
+            rent_initial_costs,
+            running_buy_portfolio,
+            running_rent_portfolio,
+        );
 
         // STEP 4: MAIN SIMULATION LOOP
         for month in 1..=total_months {
@@ -133,6 +150,9 @@ impl WealthAnalysisEngine {
             // PMI eligibility is based on LTV at the START of the month (before this payment is made)
             let pre_payment_balance = schedule.remaining_balance(month - 1);
             let pmi = self.monthly_pmi(month, pre_payment_balance, refinance, refinance_home_value);
+
+            pmi_this_year += pmi;
+            assessed_value_sum += assessed_value;
 
             // Calculate this month's costs for both scenarios
             // HPAP repayment (0% interest, moderate-income tier only) is an ownership cost,
@@ -171,19 +191,35 @@ impl WealthAnalysisEngine {
             // At the end of each year, apply homeowner tax benefits.
             // Tax savings are added to the buyer's portfolio (as if they're investing their refund).
             if is_year_end && self.property_data.enable_tax_benefits {
-                let annual_interest = schedule.interest_paid_in_year(year);
+                // Points on a purchase are deducted in full in the year they're paid
+                let deductible_points = if year == 1 {
+                    self.property_data.deductible_points()
+                } else {
+                    0.0
+                };
+                let deductible_interest = schedule.deductible_interest_in_year(year)
+                    + self.property_data.deductible_pmi(pmi_this_year)
+                    + deductible_points;
+                // Property tax is paid monthly, so the year's bill follows the average value
+                let average_assessed_value = assessed_value_sum / AppConfig::MONTHS_PER_YEAR as f64;
                 let annual_hoa_fees = self.property_data.hoa_fee_at_year(year) * 12.0;
                 let tax_savings = self.property_data.calculate_annual_tax_savings(
                     year,
-                    annual_interest,
-                    assessed_value,
+                    deductible_interest,
+                    average_assessed_value,
                     annual_hoa_fees,
+                    self.investment_params.inflation_multiplier(year),
                 );
 
                 running_buy_portfolio += tax_savings;
                 buy_cost_basis += tax_savings;
                 // Reduce cumulative costs by tax savings (they get money back)
                 buy_cumulative_cost -= tax_savings;
+            }
+
+            if is_year_end {
+                pmi_this_year = 0.0;
+                assessed_value_sum = 0.0;
             }
 
             // Net worth if everything were cashed out this month.
@@ -236,6 +272,29 @@ impl WealthAnalysisEngine {
                     refinance,
                 );
             }
+        }
+    }
+
+    /// Costs, portfolios and cash-out wealth right after closing, before any month passes
+    fn starting_point(
+        &self,
+        buy_cost: f64,
+        rent_cost: f64,
+        buy_portfolio: f64,
+        rent_portfolio: f64,
+    ) -> StartingPoint {
+        let property = &self.property_data;
+        let home_equity = property.home_price - property.loan_amount() - property.hpap_total_loan();
+        let selling_costs = property.home_price * property.closing_costs_percent_sale / 100.0;
+        StartingPoint {
+            buy_cost,
+            rent_cost,
+            home_equity,
+            buy_portfolio,
+            rent_portfolio,
+            // Nothing has gained value yet, so no capital gains tax is due
+            buy_wealth: home_equity - selling_costs + buy_portfolio,
+            rent_wealth: rent_portfolio + self.rental_data.security_deposit,
         }
     }
 
@@ -446,6 +505,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_starting_point_is_the_day_of_closing() {
+        let property = PropertyData::new();
+        let mut engine = WealthAnalysisEngine::new(
+            property.clone(),
+            RentalData::new(),
+            InvestmentParameters::new(),
+        );
+        engine.run_analysis();
+        let start = &engine.results().unwrap().start;
+        let down_payment = property.home_price * 0.03;
+        let closing_costs = property.home_price * 0.04;
+        assert!((start.buy_cost - down_payment - closing_costs).abs() < 1e-6);
+        assert!((start.home_equity - down_payment).abs() < 1e-6);
+        let selling_costs = property.home_price * 0.06;
+        assert!((start.buy_wealth - (down_payment - selling_costs)).abs() < 1e-6);
+        // The renter keeps the same cash: the deposit plus the invested rest
+        assert!((start.rent_wealth - start.buy_cost).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_points_are_deducted_in_the_first_year() {
+        let run = |points: f64, tax: bool| {
+            let mut property = PropertyData::new();
+            property.mortgage_points = points;
+            property.interest_rate = 7.0 + 0.25 * points; // same rate after points
+            property.enable_tax_benefits = tax;
+            let years = InvestmentParameters::with_values(0.0, 1);
+            let mut engine = WealthAnalysisEngine::new(property, RentalData::new(), years);
+            engine.run_analysis();
+            engine.results().unwrap().buy_cumulative_costs[0]
+        };
+        let points_cost = PropertyData::new().loan_amount() * 0.01;
+        let savings = |points| run(points, false) - run(points, true);
+        assert!((savings(1.0) - savings(0.0) - points_cost * 0.24).abs() < 1e-6);
+    }
+
+    #[test]
     fn test_basic_analysis() {
         let property_data = PropertyData::new();
         let rental_data = RentalData::new();
@@ -581,7 +677,7 @@ mod tests {
         // Year 1 with a cap: taxed on the purchase price
         let month1_tax_diff =
             uncapped_results.monthly_buy_costs[0] - capped_results.monthly_buy_costs[0];
-        let appreciated = capped.home_price * (1.0 + 0.06 / 12.0);
+        let appreciated = capped.home_price * 1.06_f64.powf(1.0 / 12.0);
         let expected = (appreciated - capped.home_price) * capped.property_tax_rate / 100.0 / 12.0;
         assert!((month1_tax_diff - expected).abs() < 1e-6);
 
@@ -589,6 +685,54 @@ mod tests {
         assert!(
             uncapped_results.monthly_buy_costs[119] - capped_results.monthly_buy_costs[119] > 100.0
         );
+    }
+
+    #[test]
+    fn test_refinance_after_the_analysis_period_is_not_reported() {
+        let mut data = PropertyData::new();
+        data.enable_refinance = true;
+        data.refinance_after_years = 10;
+        for (years, expected) in [(5, None), (30, Some(10))] {
+            let params = InvestmentParameters::with_values(7.0, years);
+            let mut engine = WealthAnalysisEngine::new(data.clone(), RentalData::new(), params);
+            engine.run_analysis();
+            let results = engine.results().unwrap();
+            assert_eq!(results.refinance_after_years, expected);
+            assert_eq!(
+                results.refinance_monthly_payment.is_some(),
+                expected.is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn test_growth_matches_the_stated_yearly_rate() {
+        // 3.5% appreciation adds exactly 3.5% a year
+        let results = run(PropertyData::new());
+        assert!((results.home_value[0] - 575000.0 * 1.035).abs() < 1e-4);
+        assert!((results.home_value[29] - 575000.0 * 1.035_f64.powi(30)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_year_one_tax_savings_match_a_hand_calculation() {
+        // PMI adds to the deduction at $90,000 of income
+        let mut data = PropertyData::new();
+        data.household_income = 90000.0;
+        data.enable_assessment_cap = false;
+        let mut no_tax = data.clone();
+        no_tax.enable_tax_benefits = false;
+        let savings =
+            run(no_tax).buy_cumulative_costs[0] - run(data.clone()).buy_cumulative_costs[0];
+
+        let interest = LoanSchedule::from_property_data(&data).deductible_interest_in_year(1);
+        let pmi = data.monthly_pmi() * 12.0;
+        let growth = 1.035_f64.powf(1.0 / 12.0);
+        let property_tax: f64 = (1..=12)
+            .map(|m| data.home_price * growth.powi(m) * data.property_tax_rate / 100.0 / 12.0)
+            .sum();
+        let itemized = interest + pmi + property_tax + data.annual_state_income_tax();
+        let expected = (itemized - 16100.0) * 0.24;
+        assert!((savings - expected).abs() < 1e-4, "{savings} vs {expected}");
     }
 
     #[test]

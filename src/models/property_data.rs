@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 pub fn default_interest_rate() -> f64 {
     option_env!("DEFAULT_MORTGAGE_RATE")
         .and_then(|s| s.parse().ok())
-        .unwrap_or(5.99)
+        .unwrap_or(7.15)
 }
 
 /// Get the date when the default mortgage rate was fetched from FRED (if available)
@@ -48,6 +48,15 @@ impl FilingStatus {
 
 /// Default household income (approx. MAGI) used for SALT calculations
 pub const DEFAULT_HOUSEHOLD_INCOME: f64 = 150000.0;
+/// Default federal marginal rate: the 2026 bracket for a single filer with the default income
+pub const DEFAULT_MARGINAL_TAX_RATE: f64 = 24.0;
+/// Yearly maintenance (% of home value) for a condo: mostly the unit's interior and
+/// appliances, since HOA fees usually cover the building's exterior and shared systems
+pub const CONDO_MAINTENANCE_PERCENT: f64 = 0.5;
+/// Yearly maintenance (% of home value) for a house, or a cautious estimate for a condo
+pub const HOUSE_MAINTENANCE_PERCENT: f64 = 1.0;
+/// Income above which the PMI deduction starts phasing out (not indexed to inflation)
+const PMI_DEDUCTION_PHASE_OUT_START: f64 = 100000.0;
 /// Default effective state/local income tax rate (DC is roughly 6-7% effective for middle incomes)
 pub const DEFAULT_STATE_INCOME_TAX_RATE: f64 = 6.5;
 
@@ -284,7 +293,7 @@ pub struct PropertyData {
     // Tax benefit parameters
     pub enable_tax_benefits: bool, // Toggle to enable/disable tax benefit calculations
     pub filing_status: FilingStatus, // Individual or Joint return
-    pub marginal_tax_rate: f64,    // Marginal tax rate as percentage (e.g., 22%)
+    pub marginal_tax_rate: f64,    // Marginal tax rate as percentage (e.g., 24%)
     pub other_itemized_deductions: f64, // Other itemized deductions in dollars (e.g., charitable contributions)
     pub hoa_deduction_percent: f64,     // Percentage of HOA fees that are tax deductible (0-100%)
     pub household_income: f64, // Annual household income (approx. MAGI), drives SALT cap phase-down
@@ -313,11 +322,11 @@ impl Default for PropertyData {
             down_payment_percent: 3.0,
             interest_rate: default_interest_rate(),
             mortgage_points: 0.0,
-            property_tax_rate: 0.85,     // DC Class 1 residential rate
+            property_tax_rate: 0.71, // DC 0.85% after the homestead deduction (see CityPreset)
             enable_assessment_cap: true, // DC homestead: taxable assessment grows at most 10%/yr
             assessment_cap_percent: 10.0,
             home_insurance_annual: 1700.0,
-            maintenance_percent: 1.0,
+            maintenance_percent: CONDO_MAINTENANCE_PERCENT,
             hoa_fee: 650.0,
             hoa_fee_increase_rate: 3.0,
             non_included_utilities: 200.0,
@@ -341,7 +350,7 @@ impl Default for PropertyData {
             // Tax benefits - enabled by default, user can disable
             enable_tax_benefits: true,
             filing_status: FilingStatus::Single,
-            marginal_tax_rate: 22.0,
+            marginal_tax_rate: DEFAULT_MARGINAL_TAX_RATE,
             other_itemized_deductions: 0.0,
             hoa_deduction_percent: 0.0,
             household_income: DEFAULT_HOUSEHOLD_INCOME,
@@ -373,9 +382,9 @@ impl PropertyData {
 
     /// Calculate the first mortgage loan amount.
     /// With HPAP, the down payment includes the HPAP gap financing, so the first mortgage is
-    /// always price - down payment - lender grant.
+    /// always price - down payment - lender grant (never below $0).
     pub fn loan_amount(&self) -> f64 {
-        self.home_price - self.down_payment_amount() - self.lender_grant
+        (self.home_price - self.down_payment_amount() - self.lender_grant).max(0.0)
     }
 
     /// The household's HPAP tier: the user's own maximum and repayment terms if entered,
@@ -508,7 +517,7 @@ impl PropertyData {
     }
 
     /// Remaining HPAP balance after the given month's payment. The whole balance is due on
-    /// sale, refinance, or move-out; the model assumes the owner stays and doesn't refinance.
+    /// sale, refinance, or move-out; a planned refinance is handled by the engine.
     pub fn hpap_balance_after_month(&self, month: usize) -> f64 {
         let total = self.hpap_total_loan();
         match self.hpap_repayment() {
@@ -580,7 +589,8 @@ impl PropertyData {
         self.hoa_fee * (1.0 + self.hoa_fee_increase_rate / 100.0).powi((year - 1) as i32)
     }
 
-    /// Validate all input data
+    /// Validate all input data. Inputs of an optional section only count while it is on:
+    /// they are unused and hidden otherwise, so the user couldn't see what to fix.
     pub fn is_valid(&self) -> bool {
         self.home_price > 0.0
             && self.home_price < 10_000_000.0
@@ -588,18 +598,15 @@ impl PropertyData {
             && self.down_payment_percent <= 100.0
             && self.interest_rate > 0.0
             && self.interest_rate < 20.0
-            && (1..=29).contains(&self.refinance_after_years)
-            && self.refinance_rate > 0.0
-            && self.refinance_rate < 20.0
-            && (0.0..=10.0).contains(&self.refinance_closing_cost_percent)
+            && (!self.enable_refinance || self.refinance_inputs_valid())
             && self.mortgage_points >= 0.0
             && self.mortgage_points <= 10.0
             && self.property_tax_rate >= 0.0
             && self.property_tax_rate < 10.0
             && self.pmi_rate_percent >= 0.0
             && self.pmi_rate_percent <= 5.0
-            && self.assessment_cap_percent >= 0.0
-            && self.assessment_cap_percent <= 100.0
+            && (self.monthly_pmi() <= 0.0 || (0.0..=100.0).contains(&self.pmi_drop_off_ltv))
+            && (!self.enable_assessment_cap || (0.0..=100.0).contains(&self.assessment_cap_percent))
             && self.home_insurance_annual >= 0.0
             && self.maintenance_percent >= 0.0
             && self.maintenance_percent < 10.0
@@ -615,21 +622,40 @@ impl PropertyData {
             && self.closing_costs_percent_sale <= 20.0
             && self.home_appreciation_rate >= -10.0
             && self.home_appreciation_rate < 50.0
-            && self.marginal_tax_rate >= 0.0
-            && self.marginal_tax_rate <= 50.0
+            && (!self.enable_tax_benefits || self.tax_inputs_valid())
+            && (!self.enable_hpap || self.hpap_inputs_valid())
+    }
+
+    fn refinance_inputs_valid(&self) -> bool {
+        (1..=29).contains(&self.refinance_after_years)
+            && self.refinance_rate > 0.0
+            && self.refinance_rate < 20.0
+            && (0.0..=10.0).contains(&self.refinance_closing_cost_percent)
+    }
+
+    fn tax_inputs_valid(&self) -> bool {
+        (0.0..=50.0).contains(&self.marginal_tax_rate)
             && self.other_itemized_deductions >= 0.0
-            && self.hoa_deduction_percent >= 0.0
-            && self.hoa_deduction_percent <= 100.0
-            && (1..=HPAP_MAX_HOUSEHOLD_SIZE).contains(&self.hpap_household_size)
-            && (0.0..=HPAP_MAX_GAP_FINANCING).contains(&self.hpap_own_max)
-            && self.hpap_own_contribution >= 0.0
-            && self.hpap_liquid_assets >= 0.0
-            && self.hpap_closing_cost_assistance >= 0.0
-            && self.hpap_closing_cost_assistance <= HPAP_MAX_CLOSING_COST_ASSISTANCE
-            && self.household_income >= 0.0
-            && self.household_income < 100_000_000.0
-            && self.state_income_tax_rate >= 0.0
-            && self.state_income_tax_rate <= 20.0
+            && (0.0..=100.0).contains(&self.hoa_deduction_percent)
+            && self.household_income_valid()
+            && (0.0..=20.0).contains(&self.state_income_tax_rate)
+    }
+
+    fn hpap_inputs_valid(&self) -> bool {
+        let amount_inputs_valid = if self.hpap_enter_own_max {
+            (0.0..=HPAP_MAX_GAP_FINANCING).contains(&self.hpap_own_max)
+                && self.hpap_own_contribution >= 0.0
+        } else {
+            (1..=HPAP_MAX_HOUSEHOLD_SIZE).contains(&self.hpap_household_size)
+                && self.hpap_liquid_assets >= 0.0
+                && self.household_income_valid()
+        };
+        amount_inputs_valid
+            && (0.0..=HPAP_MAX_CLOSING_COST_ASSISTANCE).contains(&self.hpap_closing_cost_assistance)
+    }
+
+    fn household_income_valid(&self) -> bool {
+        (0.0..100_000_000.0).contains(&self.household_income)
     }
 
     /// Annual state/local income tax paid (counts toward the SALT deduction)
@@ -637,19 +663,87 @@ impl PropertyData {
         self.household_income * (self.state_income_tax_rate / 100.0)
     }
 
+    /// Federal bracket (2026) for this household's income after the standard deduction, shown
+    /// as a hint next to the marginal rate input
+    pub fn estimated_marginal_tax_rate(&self) -> f64 {
+        // (rate, top of bracket for a single return, top for a joint return)
+        const BRACKETS: [(f64, f64, f64); 6] = [
+            (10.0, 12400.0, 24800.0),
+            (12.0, 50400.0, 100800.0),
+            (22.0, 105700.0, 211400.0),
+            (24.0, 201775.0, 403550.0),
+            (32.0, 256225.0, 512450.0),
+            (35.0, 640600.0, 768700.0),
+        ];
+        let taxable_income = self.household_income - self.filing_status.standard_deduction();
+        BRACKETS
+            .iter()
+            .find(|&&(_, single, joint)| {
+                taxable_income
+                    <= match self.filing_status {
+                        FilingStatus::Single => single,
+                        FilingStatus::MarriedFilingJointly => joint,
+                    }
+            })
+            .map_or(37.0, |&(rate, _, _)| rate)
+    }
+
+    /// The part of a year's PMI that is deductible as mortgage interest. From 2026 PMI counts
+    /// in full up to $100,000 of income, then loses 10% for each $1,000 (or part of it) above
+    /// that. The $750k loan limit doesn't apply to it. (IRC Section 163(h)(3))
+    pub fn deductible_pmi(&self, annual_pmi: f64) -> f64 {
+        let thousands_over =
+            ((self.household_income - PMI_DEDUCTION_PHASE_OUT_START).max(0.0) / 1000.0).ceil();
+        annual_pmi * (1.0 - 0.10 * thousands_over).max(0.0)
+    }
+
+    /// Discount points paid at purchase that are deductible that year, limited like mortgage
+    /// interest to the first $750k of the loan (IRS Pub. 936)
+    pub fn deductible_points(&self) -> f64 {
+        let loan = self.loan_amount();
+        if loan <= 0.0 {
+            return 0.0;
+        }
+        let deductible_share = (AppConfig::MORTGAGE_INTEREST_DEDUCTION_LOAN_LIMIT / loan).min(1.0);
+        self.mortgage_points_cost() * deductible_share
+    }
+
+    /// Change the income and move the federal rate to the new bracket. A rate the user typed
+    /// (one that differs from the estimate) is kept.
+    pub fn set_household_income(&mut self, income: f64) {
+        self.update_keeping_bracket(|data| data.household_income = income);
+    }
+
+    /// Change the filing status and move the federal rate to the new bracket, unless the user
+    /// typed their own rate
+    pub fn set_filing_status(&mut self, status: FilingStatus) {
+        self.update_keeping_bracket(|data| data.filing_status = status);
+    }
+
+    fn update_keeping_bracket(&mut self, change: impl FnOnce(&mut Self)) {
+        let follows_estimate = self.marginal_tax_rate == self.estimated_marginal_tax_rate();
+        change(self);
+        if follows_estimate {
+            self.marginal_tax_rate = self.estimated_marginal_tax_rate();
+        }
+    }
+
     /// Calculate annual tax savings from homeownership deductions.
     ///
     /// This implements the US tax benefit calculation where:
     /// 1. State/local income tax + property tax are deductible together, up to the SALT cap
     ///    for that tax year (see `salt_cap`)
-    /// 2. Mortgage interest is deductible (assumes the loan is within the $750k limit)
+    /// 2. Mortgage interest is deductible. Pass only the deductible part: interest on the first
+    ///    $750k of the loan (see `MortgageCalculator::calculate_deductible_interest_in_year`)
+    ///    plus any deductible PMI and points (see `deductible_pmi`, `deductible_points`)
     /// 3. A portion of HOA fees may be deductible (based on hoa_deduction_percent)
     /// 4. The benefit is the INCREMENTAL deduction from owning vs. not owning, each taken as
     ///    the better of itemizing or the standard deduction, times the marginal tax rate.
     ///    This avoids crediting the buyer for deductions a renter would also get
     ///    (e.g., state income tax or large charitable gifts that already exceed the standard).
     ///
-    /// `year` is the 1-based analysis year (year 1 = `TAX_BASE_YEAR`).
+    /// `year` is the 1-based analysis year (year 1 = `TAX_BASE_YEAR`). `inflation_multiplier`
+    /// is prices that year relative to year 1; the law raises the standard deduction with it.
     /// Returns annual tax savings in dollars (0 if tax benefits are disabled or no benefit)
     pub fn calculate_annual_tax_savings(
         &self,
@@ -657,6 +751,7 @@ impl PropertyData {
         annual_mortgage_interest: f64,
         taxable_home_value: f64,
         annual_hoa_fees: f64,
+        inflation_multiplier: f64,
     ) -> f64 {
         if !self.enable_tax_benefits {
             return 0.0;
@@ -680,7 +775,7 @@ impl PropertyData {
             + self.other_itemized_deductions;
         let itemized_without_home = salt_without_home + self.other_itemized_deductions;
 
-        let standard_deduction = self.filing_status.standard_deduction();
+        let standard_deduction = self.filing_status.standard_deduction() * inflation_multiplier;
         let deduction_with_home = itemized_with_home.max(standard_deduction);
         let deduction_without_home = itemized_without_home.max(standard_deduction);
 
@@ -720,7 +815,7 @@ mod tests {
         let data = PropertyData::new();
         assert_eq!(data.home_price, 575000.0);
         assert_eq!(data.down_payment_percent, 3.0);
-        assert_eq!(data.interest_rate, default_interest_rate()); // FRED rate at build time, or 5.99 fallback
+        assert_eq!(data.interest_rate, default_interest_rate()); // FRED rate at build time, or the build.rs fallback
     }
 
     #[test]
@@ -734,6 +829,12 @@ mod tests {
         let data = PropertyData::new();
         let expected_loan = 575000.0 - (575000.0 * 0.03);
         assert_eq!(data.loan_amount(), expected_loan);
+
+        // A grant larger than what's left to borrow doesn't make the loan negative
+        let mut paid_in_full = data.clone();
+        paid_in_full.down_payment_percent = 100.0;
+        paid_in_full.lender_grant = 5000.0;
+        assert_eq!(paid_in_full.loan_amount(), 0.0);
     }
 
     #[test]
@@ -744,6 +845,42 @@ mod tests {
         let mut invalid_data = data.clone();
         invalid_data.home_price = -100.0;
         assert!(!invalid_data.is_valid());
+    }
+
+    #[test]
+    fn test_optional_section_inputs_only_validated_while_on() {
+        type Edit = fn(&mut PropertyData, bool);
+        let sections: [(&str, Edit); 4] = [
+            ("refinance", |p, on| {
+                p.enable_refinance = on;
+                p.refinance_rate = 25.0;
+            }),
+            ("tax benefits", |p, on| {
+                p.enable_tax_benefits = on;
+                p.marginal_tax_rate = 60.0;
+            }),
+            ("hpap", |p, on| {
+                p.enable_hpap = on;
+                p.hpap_own_max = 500000.0;
+            }),
+            ("assessment cap", |p, on| {
+                p.enable_assessment_cap = on;
+                p.assessment_cap_percent = 150.0;
+            }),
+        ];
+        for (name, edit) in sections {
+            let mut data = PropertyData::new();
+            edit(&mut data, true);
+            assert!(!data.is_valid(), "{name} on");
+            edit(&mut data, false);
+            assert!(data.is_valid(), "{name} off");
+        }
+        // The PMI drop-off only matters (and shows) while PMI applies
+        let mut data = PropertyData::new();
+        data.pmi_drop_off_ltv = 150.0;
+        assert!(!data.is_valid());
+        data.down_payment_percent = 20.0;
+        assert!(data.is_valid());
     }
 
     #[test]
@@ -758,19 +895,19 @@ mod tests {
 
         // Below standard deduction overall: no benefit
         assert_eq!(
-            data.calculate_annual_tax_savings(1, 5000.0, 500000.0, 0.0),
+            data.calculate_annual_tax_savings(1, 5000.0, 500000.0, 0.0, 1.0),
             0.0
         );
 
         // Housing pushes itemized over standard: benefit on the excess only
         // 5,000 + 15,000 = 20,000 -> excess 3,900 -> $780
-        let savings = data.calculate_annual_tax_savings(1, 15000.0, 500000.0, 0.0);
+        let savings = data.calculate_annual_tax_savings(1, 15000.0, 500000.0, 0.0, 1.0);
         assert!((savings - 780.0).abs() < 1e-6);
 
         // Non-housing deductions already exceed standard: the renter would itemize too,
         // so the benefit is the full housing deduction, not the total excess
         data.other_itemized_deductions = 20000.0;
-        let savings = data.calculate_annual_tax_savings(1, 15000.0, 500000.0, 0.0);
+        let savings = data.calculate_annual_tax_savings(1, 15000.0, 500000.0, 0.0, 1.0);
         assert!((savings - 20000.0 * 0.20).abs() < 1e-6);
     }
 
@@ -845,6 +982,76 @@ mod tests {
     }
 
     #[test]
+    fn test_estimated_marginal_tax_rate() {
+        let mut data = PropertyData::new();
+        // The default rate matches the default income and filing status
+        assert_eq!(data.estimated_marginal_tax_rate(), data.marginal_tax_rate);
+        data.filing_status = FilingStatus::MarriedFilingJointly;
+        assert_eq!(data.estimated_marginal_tax_rate(), 22.0);
+        data.household_income = 0.0;
+        assert_eq!(data.estimated_marginal_tax_rate(), 10.0);
+        data.household_income = 1_000_000.0;
+        assert_eq!(data.estimated_marginal_tax_rate(), 37.0);
+    }
+
+    #[test]
+    fn test_pmi_deduction_phases_out_with_income() {
+        let mut data = PropertyData::new();
+        for (income, expected) in [
+            (90000.0, 3000.0),
+            (100000.0, 3000.0),
+            (100001.0, 2700.0), // part of $1,000 counts as a full $1,000
+            (105000.0, 1500.0),
+            (109000.0, 300.0),
+            (109001.0, 0.0),
+            (150000.0, 0.0),
+        ] {
+            data.household_income = income;
+            assert!((data.deductible_pmi(3000.0) - expected).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_tax_rate_follows_bracket_until_the_user_types_one() {
+        let mut data = PropertyData::new();
+        data.set_filing_status(FilingStatus::MarriedFilingJointly);
+        assert_eq!(data.marginal_tax_rate, 22.0);
+        data.set_household_income(900000.0);
+        assert_eq!(data.marginal_tax_rate, 37.0);
+        data.marginal_tax_rate = 30.0;
+        data.set_household_income(60000.0);
+        assert_eq!(data.marginal_tax_rate, 30.0);
+    }
+
+    #[test]
+    fn test_deductible_points_limited_to_750k_of_loan() {
+        let mut data = PropertyData::new();
+        data.mortgage_points = 1.0;
+        data.home_price = 500000.0;
+        data.down_payment_percent = 20.0;
+        assert!((data.deductible_points() - 4000.0).abs() < 1e-6);
+        data.home_price = 1875000.0; // $1.5M loan: half of it counts
+        assert!((data.deductible_points() - 7500.0).abs() < 1e-6);
+        data.down_payment_percent = 100.0;
+        assert_eq!(data.deductible_points(), 0.0);
+    }
+
+    #[test]
+    fn test_standard_deduction_rises_with_inflation() {
+        let mut data = PropertyData::new();
+        data.marginal_tax_rate = 20.0;
+        data.property_tax_rate = 0.0;
+        data.state_income_tax_rate = 0.0;
+        // $30,000 of interest vs $16,100, then vs $32,200 once prices have doubled
+        let today = data.calculate_annual_tax_savings(1, 30000.0, 500000.0, 0.0, 1.0);
+        assert!((today - (30000.0 - 16100.0) * 0.20).abs() < 1e-6);
+        assert_eq!(
+            data.calculate_annual_tax_savings(24, 30000.0, 500000.0, 0.0, 2.0),
+            0.0
+        );
+    }
+
+    #[test]
     fn test_state_income_tax_shares_salt_cap() {
         let mut data = PropertyData::new();
         data.enable_tax_benefits = true;
@@ -856,12 +1063,12 @@ mod tests {
         data.state_income_tax_rate = 10.0; // $20,000 state income tax
 
         // 2026: renter already itemizes $20k SALT; owning adds the $5k property tax
-        let savings = data.calculate_annual_tax_savings(1, 0.0, 500000.0, 0.0);
+        let savings = data.calculate_annual_tax_savings(1, 0.0, 500000.0, 0.0, 1.0);
         assert!((savings - 5000.0 * 0.20).abs() < 1e-6);
 
         // 2030 (year 5): SALT cap drops to $10k, already used up by income tax alone
         assert_eq!(
-            data.calculate_annual_tax_savings(5, 0.0, 500000.0, 0.0),
+            data.calculate_annual_tax_savings(5, 0.0, 500000.0, 0.0, 1.0),
             0.0
         );
     }

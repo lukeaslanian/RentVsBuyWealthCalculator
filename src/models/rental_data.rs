@@ -72,8 +72,7 @@ impl RentalData {
             && self.rent_increase_rate >= 0.0
             && self.rent_increase_rate < 50.0
             && self.security_deposit >= 0.0
-            && self.broker_fee_percent >= 0.0
-            && self.broker_fee_percent <= 100.0
+            && (!self.enable_broker_fee || (0.0..=100.0).contains(&self.broker_fee_percent))
     }
 }
 

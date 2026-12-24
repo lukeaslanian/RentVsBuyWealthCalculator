@@ -1,6 +1,9 @@
 use crate::models::{CityPreset, InvestmentParameters, PropertyData, RentalData};
 use dioxus::prelude::*;
 
+/// Dropdown value while nothing is selected
+pub const NO_SELECTION: &str = "-- Select --";
+
 /// Helper function to compare floating point values with epsilon
 fn approx_eq(a: f64, b: f64, epsilon: f64) -> bool {
     (a - b).abs() < epsilon
@@ -13,7 +16,9 @@ fn matches_preset(
     investment_params: &InvestmentParameters,
     preset: &CityPreset,
 ) -> bool {
-    const EPSILON: f64 = 0.01;
+    // Small enough to notice any edit, large enough to ignore rounding noise
+    const EPSILON: f64 = 1e-6;
+    let preset_property = preset.to_property_data();
 
     // Compare PropertyData fields that come from the preset
     approx_eq(property_data.home_price, preset.home_price, EPSILON)
@@ -30,6 +35,8 @@ fn matches_preset(
         && approx_eq(property_data.home_insurance_annual, preset.home_insurance_annual, EPSILON)
         && approx_eq(property_data.maintenance_percent, preset.maintenance_percent, EPSILON)
         && approx_eq(property_data.hoa_fee, preset.hoa_fee, EPSILON)
+        && approx_eq(property_data.hoa_fee_increase_rate, preset_property.hoa_fee_increase_rate, EPSILON)
+        && approx_eq(property_data.pmi_drop_off_ltv, preset_property.pmi_drop_off_ltv, EPSILON)
         && approx_eq(property_data.non_included_utilities, preset.non_included_utilities, EPSILON)
         && approx_eq(property_data.lender_grant, preset.lender_grant, EPSILON)
         && approx_eq(property_data.closing_costs_percent_purchase, preset.closing_costs_percent_purchase, EPSILON)
@@ -52,7 +59,7 @@ fn matches_preset(
         && approx_eq(investment_params.inflation_rate, 3.0, EPSILON) // Presets hardcode this to 3.0
         && approx_eq(
             investment_params.capital_gains_tax_rate,
-            crate::models::DEFAULT_CAPITAL_GAINS_TAX_RATE,
+            preset.capital_gains_tax_rate(),
             EPSILON,
         )
 }
@@ -71,7 +78,7 @@ mod tests {
             p.down_payment_percent += 1.0
         }),
         ("interest_rate", |p, _, _| p.interest_rate += 0.5),
-        ("property_tax_rate", |p, _, _| p.property_tax_rate += 0.1),
+        ("property_tax_rate", |p, _, _| p.property_tax_rate += 0.005),
         ("enable_assessment_cap", |p, _, _| {
             p.enable_assessment_cap = !p.enable_assessment_cap
         }),
@@ -82,6 +89,10 @@ mod tests {
             p.maintenance_percent += 0.5
         }),
         ("hoa_fee", |p, _, _| p.hoa_fee += 10.0),
+        ("hoa_fee_increase_rate", |p, _, _| {
+            p.hoa_fee_increase_rate += 1.0
+        }),
+        ("pmi_drop_off_ltv", |p, _, _| p.pmi_drop_off_ltv += 2.0),
         ("non_included_utilities", |p, _, _| {
             p.non_included_utilities += 10.0
         }),
@@ -175,27 +186,26 @@ pub fn CitySelectionPanel(
     property_data: Signal<PropertyData>,
     rental_data: Signal<RentalData>,
     investment_params: Signal<InvestmentParameters>,
+    selected_city: Signal<String>,
+    selected_bedrooms: Signal<String>,
     #[props(default = false)] dark_mode: bool,
 ) -> Element {
-    let mut selected_city = use_signal(|| "-- Select --".to_string());
-    let mut selected_bedrooms = use_signal(|| "-- Select --".to_string());
-
     let cities = [
-        "-- Select --",
+        NO_SELECTION,
         "Washington DC",
         "Boston",
         "New York City",
         "San Francisco",
     ];
-    let bedroom_options = ["-- Select --", "Studio", "1BR", "2BR", "3BR"];
+    let bedroom_options = [NO_SELECTION, "Studio", "1BR", "2BR", "3BR"];
 
     // Check if current data matches the selected preset
     let current_matches_preset = use_memo(move || {
         let city = selected_city();
         let bedrooms = selected_bedrooms();
 
-        // If either dropdown is on "-- Select --", no preset is selected
-        if city == "-- Select --" || bedrooms == "-- Select --" {
+        // If either dropdown is on NO_SELECTION, no preset is selected
+        if city == NO_SELECTION || bedrooms == NO_SELECTION {
             return false;
         }
 
@@ -229,8 +239,8 @@ pub fn CitySelectionPanel(
         let city = selected_city();
         let bedrooms = selected_bedrooms();
 
-        // Don't load if either dropdown is on "-- Select --"
-        if city == "-- Select --" || bedrooms == "-- Select --" {
+        // Don't load if either dropdown is on NO_SELECTION
+        if city == NO_SELECTION || bedrooms == NO_SELECTION {
             return;
         }
 
@@ -272,6 +282,7 @@ pub fn CitySelectionPanel(
                         "City"
                     }
                     select {
+                        aria_label: "City",
                         class: if dark_mode {
                             "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                         } else {
@@ -297,6 +308,7 @@ pub fn CitySelectionPanel(
                         "Size"
                     }
                     select {
+                        aria_label: "Size",
                         class: if dark_mode {
                             "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                         } else {
@@ -332,7 +344,7 @@ pub fn CitySelectionPanel(
             div { class: if dark_mode { "mt-4 p-3 bg-monokai-bgLighter border border-monokai-border rounded-md" } else { "mt-4 p-3 bg-monokaiLight-bgDark border border-monokaiLight-border rounded-md" },
                 p { class: if dark_mode { "text-sm text-monokai-fgMuted" } else { "text-sm text-monokaiLight-fgMuted" },
                     span { class: "font-semibold", "Current: " }
-                    if selected_city() == "-- Select --" || selected_bedrooms() == "-- Select --" {
+                    if selected_city() == NO_SELECTION || selected_bedrooms() == NO_SELECTION {
                         span { class: if dark_mode { "italic text-monokai-fgDim" } else { "italic text-monokaiLight-fgDim" },
                             "None selected"
                         }

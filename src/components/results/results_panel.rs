@@ -3,9 +3,23 @@ use crate::models::FinancialResults;
 use crate::utils::CurrencyFormatter;
 use dioxus::prelude::*;
 
+/// Buyer's share of the combined wealth for the comparison bar, always 0-100%.
+/// Negative wealth (e.g., selling after a year) counts as no share.
+fn buy_share_percent(buy_wealth: f64, rent_wealth: f64) -> f64 {
+    let (buy, rent) = (buy_wealth.max(0.0), rent_wealth.max(0.0));
+    if buy + rent > 0.0 {
+        buy / (buy + rent) * 100.0
+    } else {
+        50.0
+    }
+}
+
 #[component]
 pub fn ResultsPanel(
     results: FinancialResults,
+    /// Yearly inflation (%), to restate the final difference in today's dollars
+    #[props(default = 0.0)]
+    inflation_rate: f64,
     #[props(default = false)] dark_mode: bool,
 ) -> Element {
     let last_year_idx = results.buy_total_wealth.len() - 1;
@@ -15,13 +29,10 @@ pub fn ResultsPanel(
     let buying_wins = buy_final_wealth > rent_final_wealth;
     let wealth_diff = (buy_final_wealth - rent_final_wealth).abs();
 
-    // Calculate progress bar percentage (how much of total wealth belongs to winner)
-    let total_wealth = buy_final_wealth + rent_final_wealth;
-    let buy_percentage = if total_wealth > 0.0 {
-        (buy_final_wealth / total_wealth) * 100.0
-    } else {
-        50.0
-    };
+    let todays_dollars =
+        wealth_diff / (1.0 + inflation_rate / 100.0).powi(last_year_idx as i32 + 1);
+
+    let buy_percentage = buy_share_percent(buy_final_wealth, rent_final_wealth);
 
     rsx! {
         div { class: "space-y-6",
@@ -125,8 +136,15 @@ pub fn ResultsPanel(
                     p { class: "text-xl font-bold mt-1",
                         if buying_wins {
                             "Buying saves you {CurrencyFormatter::format_currency(wealth_diff)}"
+                        } else if wealth_diff == 0.0 {
+                            "Both options leave you with the same wealth"
                         } else {
                             "Renting saves you {CurrencyFormatter::format_currency(wealth_diff)}"
+                        }
+                    }
+                    if inflation_rate != 0.0 && wealth_diff > 0.0 {
+                        p { class: "text-xs mt-1 opacity-80",
+                            "About {CurrencyFormatter::format_currency(todays_dollars)} in today's dollars, at {inflation_rate}% inflation a year. Other amounts on this page are in future dollars."
                         }
                     }
                 }
@@ -179,7 +197,7 @@ pub fn ResultsPanel(
             // Back button (optional)
             div { class: "text-center pt-6",
                 p { class: if dark_mode { "text-sm text-monokai-fgMuted" } else { "text-sm text-monokaiLight-fgMuted" },
-                    "Modify inputs in the Input tab and recalculate to see updated results"
+                    "Change inputs in the Input tab, then come back here to see updated results"
                 }
             }
         }
@@ -201,5 +219,18 @@ fn MetricCard(
             }
             p { class: if dark_mode { "text-lg font-semibold text-monokai-fg mt-1" } else { "text-lg font-semibold text-monokaiLight-fg mt-1" }, "{value}" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::buy_share_percent;
+
+    #[test]
+    fn test_buy_share_stays_between_0_and_100() {
+        assert_eq!(buy_share_percent(300.0, 100.0), 75.0);
+        assert_eq!(buy_share_percent(-20000.0, 30000.0), 0.0);
+        assert_eq!(buy_share_percent(30000.0, -20000.0), 100.0);
+        assert_eq!(buy_share_percent(-1.0, -2.0), 50.0);
     }
 }

@@ -1,3 +1,15 @@
+use crate::utils::AppConfig;
+
+/// The tax-deductible part of one month's interest: interest on at most the first $750k owed
+pub(crate) fn deductible_interest(interest: f64, balance: f64) -> f64 {
+    let limit = AppConfig::MORTGAGE_INTEREST_DEDUCTION_LOAN_LIMIT;
+    if balance > limit {
+        interest * limit / balance
+    } else {
+        interest
+    }
+}
+
 /// Calculates mortgage payment calculations and loan amortization logic.
 /// Implements Algorithm 1 from the proposal (Section 4.1).
 pub struct MortgageCalculator {
@@ -106,6 +118,21 @@ impl MortgageCalculator {
         // Cap interest at monthly payment * 12 (can't pay more interest than total payments)
         total_interest.min(monthly_payment * 12.0)
     }
+
+    /// Interest paid in a specific year that is tax deductible: only interest on the first
+    /// $750,000 owed counts
+    pub fn calculate_deductible_interest_in_year(&self, year: usize) -> f64 {
+        if year == 0 || year > self.loan_term_years {
+            return 0.0;
+        }
+        let monthly_rate = self.annual_interest_rate / 100.0 / 12.0;
+        ((year - 1) * 12..year * 12)
+            .map(|month| {
+                let balance = self.calculate_remaining_balance(month);
+                deductible_interest(balance * monthly_rate, balance)
+            })
+            .sum()
+    }
 }
 
 #[cfg(test)]
@@ -149,6 +176,22 @@ mod tests {
         // Halfway through, balance should be less than principal but > 0
         let mid_balance = calc.calculate_remaining_balance(180);
         assert!(mid_balance > 0.0 && mid_balance < 200000.0);
+    }
+
+    #[test]
+    fn test_deductible_interest_stops_at_750k_of_loan() {
+        // Under the limit: all interest counts
+        let small = MortgageCalculator::new(600000.0, 6.0, 30);
+        assert!(
+            (small.calculate_deductible_interest_in_year(1)
+                - small.calculate_interest_paid_in_year(1))
+            .abs()
+                < 1e-6
+        );
+        // Over it all year: exactly a year's interest on $750k
+        let large = MortgageCalculator::new(1500000.0, 6.0, 30);
+        assert!((large.calculate_deductible_interest_in_year(1) - 45000.0).abs() < 1e-6);
+        assert_eq!(large.calculate_deductible_interest_in_year(31), 0.0);
     }
 
     #[test]

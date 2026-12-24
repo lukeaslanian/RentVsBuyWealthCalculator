@@ -4,7 +4,7 @@
 
 use crate::calculators::WealthAnalysisEngine;
 use crate::components::input::{
-    BuyingInputPanel, CitySelectionPanel, RentalInputPanel, SharedParamsPanel,
+    BuyingInputPanel, CitySelectionPanel, RentalInputPanel, SharedParamsPanel, NO_SELECTION,
 };
 use crate::components::results::{ResultsPanel, YearByYearTable};
 use crate::models::{CityPreset, FinancialResults, InvestmentParameters, PropertyData, RentalData};
@@ -49,7 +49,7 @@ fn render_city_panel() -> String {
         let property_data = use_signal(PropertyData::new);
         let rental_data = use_signal(RentalData::new);
         let investment_params = use_signal(InvestmentParameters::new);
-        rsx! { CitySelectionPanel { property_data, rental_data, investment_params } }
+        rsx! { CitySelectionPanel { property_data, rental_data, investment_params, selected_city: use_signal(|| NO_SELECTION.to_string()), selected_bedrooms: use_signal(|| NO_SELECTION.to_string()) } }
     }
     render(VirtualDom::new(Root))
 }
@@ -136,6 +136,31 @@ fn buying_panel_defaults() {
     );
     // Plain down payment label when HPAP is off
     assert!(text.contains("Down Payment") && !text.contains("Down Payment (incl. HPAP)"));
+}
+
+#[test]
+fn maintenance_offers_condo_and_house_options() {
+    let html = render_buying_panel(PropertyData::new());
+    let text = visible_text(&html);
+    assert!(text.contains("Condo with HOA: 0.5%"));
+    assert!(text.contains("House, or cautious: 1%"));
+    assert!(html.contains("value=\"0.50%\""), "0.5% is the default");
+    assert!(!text.contains("With no HOA fee"));
+
+    let mut house = PropertyData::new();
+    house.hoa_fee = 0.0;
+    assert!(visible_text(&render_buying_panel(house)).contains("so 1% is typical"));
+}
+
+#[test]
+fn tax_bracket_hint_shows_only_when_the_rate_looks_off() {
+    let hint = "suggest the 22% federal bracket";
+    assert!(
+        !visible_text(&render_buying_panel(PropertyData::new())).contains("federal bracket (2026)")
+    );
+    let mut joint = PropertyData::new();
+    joint.filing_status = crate::models::FilingStatus::MarriedFilingJointly;
+    assert!(visible_text(&render_buying_panel(joint)).contains(hint));
 }
 
 #[test]
@@ -301,7 +326,7 @@ fn rental_panel_broker_fee_toggle() {
 fn shared_panel_shows_capital_gains_as_percent() {
     let html = render_shared_panel(InvestmentParameters::new());
     assert!(visible_text(&html).contains("Capital Gains Tax Rate (%)"));
-    assert!(html.contains("value=\"15.00%\""));
+    assert!(html.contains("value=\"23.50%\""));
     assert!(html.contains("value=\"7.00%\""), "return rate");
 }
 

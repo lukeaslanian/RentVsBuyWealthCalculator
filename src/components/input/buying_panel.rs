@@ -2,8 +2,9 @@ use crate::calculators::{MortgageCalculator, RefinancePlan};
 use crate::components::input::DualInputField;
 use crate::models::{
     hpap_income_limit, salt_cap, FilingStatus, HpapAtRefinance, HpapRepayment, PropertyData,
-    RefinanceCostPayment, RefinanceTerm, HPAP_MAX_CLOSING_COST_ASSISTANCE, HPAP_MAX_GAP_FINANCING,
-    HPAP_MAX_HOUSEHOLD_SIZE, TAX_BASE_YEAR,
+    RefinanceCostPayment, RefinanceTerm, CONDO_MAINTENANCE_PERCENT, HOUSE_MAINTENANCE_PERCENT,
+    HPAP_MAX_CLOSING_COST_ASSISTANCE, HPAP_MAX_GAP_FINANCING, HPAP_MAX_HOUSEHOLD_SIZE,
+    TAX_BASE_YEAR,
 };
 use dioxus::prelude::*;
 
@@ -257,6 +258,9 @@ pub fn BuyingInputPanel(
                             }
                         }
                         button {
+                            role: "switch",
+                            aria_checked: property_data.read().enable_assessment_cap,
+                            aria_label: "Assessment Growth Cap",
                             r#type: "button",
                             class: if property_data.read().enable_assessment_cap {
                                 "relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full bg-monokai-purple transition-colors"
@@ -330,7 +334,7 @@ pub fn BuyingInputPanel(
                             data.maintenance_percent = percent;
                         }
                     },
-                    tooltip: "Annual maintenance cost as percentage of home value (typically 1%)",
+                    tooltip: "Annual maintenance cost as percentage of home value (typically 0.5% for a condo with an HOA fee, 1% for a house)",
                     show_first_year_label: true,
                     percent_min: Some(0.0),
                     percent_max: Some(10.0),
@@ -339,6 +343,40 @@ pub fn BuyingInputPanel(
                     dollar_max: Some(property_data.read().home_price * 0.10),
                     dollar_max_exclusive: true,
                     dark_mode: dark_mode,
+                }
+
+                // Maintenance presets: condo or house
+                div { class: "space-y-1",
+                    div { class: "flex flex-wrap gap-2",
+                        for (label, percent) in [
+                            ("Condo with HOA: 0.5%", CONDO_MAINTENANCE_PERCENT),
+                            ("House, or cautious: 1%", HOUSE_MAINTENANCE_PERCENT),
+                        ] {
+                            button {
+                                key: "{label}",
+                                r#type: "button",
+                                aria_pressed: property_data.read().maintenance_percent == percent,
+                                class: if property_data.read().maintenance_percent == percent {
+                                    "px-3 py-1 text-xs font-medium rounded-md bg-monokai-purple text-white"
+                                } else if dark_mode {
+                                    "px-3 py-1 text-xs font-medium rounded-md bg-monokai-bgLighter text-monokai-fgMuted hover:text-monokai-fg"
+                                } else {
+                                    "px-3 py-1 text-xs font-medium rounded-md bg-monokaiLight-bgDark text-monokaiLight-fgMuted hover:text-monokaiLight-fg"
+                                },
+                                onclick: move |_| {
+                                    property_data.write().maintenance_percent = percent;
+                                },
+                                "{label}"
+                            }
+                        }
+                    }
+                    p { class: if dark_mode { "text-xs text-monokai-fgDim" } else { "text-xs text-monokaiLight-fgDim" },
+                        if property_data.read().hoa_fee <= 0.0 {
+                            "With no HOA fee, you pay for the whole building yourself, so 1% is typical."
+                        } else {
+                            "HOA fees usually cover the building's exterior and shared systems, so 0.5% covers mostly your own unit."
+                        }
+                    }
                 }
 
                 // HOA Fee
@@ -377,7 +415,7 @@ pub fn BuyingInputPanel(
                         }
                     },
                     tooltip: "Expected annual increase rate for HOA fees (typically 3%)",
-                    show_first_year_label: true,
+                    dollar_label: Some("$/mo added after year 1".to_string()),
                     percent_min: Some(0.0),
                     percent_max: Some(50.0),
                     percent_max_exclusive: true,
@@ -554,6 +592,9 @@ pub fn BuyingInputPanel(
                             }
                         }
                         button {
+                            role: "switch",
+                            aria_checked: property_data.read().enable_hpap,
+                            aria_label: "DC HPAP",
                             r#type: "button",
                             class: if property_data.read().enable_hpap {
                                 "relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full bg-monokai-purple transition-colors"
@@ -587,6 +628,7 @@ pub fn BuyingInputPanel(
                                     "HPAP Maximum"
                                 }
                                 select {
+                                    aria_label: "HPAP Maximum",
                                     class: if dark_mode {
                                         "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                     } else {
@@ -621,6 +663,7 @@ pub fn BuyingInputPanel(
                                         "Your Repayment Terms"
                                     }
                                     select {
+                                        aria_label: "Your Repayment Terms",
                                         class: if dark_mode {
                                             "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                         } else {
@@ -658,6 +701,7 @@ pub fn BuyingInputPanel(
                                         "Household Size"
                                     }
                                     select {
+                                        aria_label: "Household Size",
                                         class: if dark_mode {
                                             "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                         } else {
@@ -682,7 +726,7 @@ pub fn BuyingInputPanel(
                                     value: property_data.read().household_income,
                                     onchange: move |v| {
                                         let mut data = property_data.write();
-                                        data.household_income = v;
+                                        data.set_household_income(v);
                                     },
                                     tooltip: "Total annual income of everyone in the household. With household size, this sets your HPAP tier from the DHCD FY26 table (loans closed after Oct 1, 2026). Also used for taxes.",
                                     min: Some(0.0),
@@ -775,7 +819,7 @@ pub fn BuyingInputPanel(
                             }
 
                             p { class: if dark_mode { "text-xs text-monokai-fgDim italic" } else { "text-xs text-monokaiLight-fgDim italic" },
-                                "Note: HPAP is a 0% loan, due in full when you sell, refinance, or stop living there (the model assumes you stay and don't refinance). You must be a first-time buyer (no home ownership in the last 3 years), live in the DC home as your primary residence, and have good credit. Funding is limited each year; confirm with DC DHCD."
+                                "Note: HPAP is a 0% loan, due in full when you sell, refinance, or stop living there (the model assumes you stay; use the Refinance section to model a refinance). You must be a first-time buyer (no home ownership in the last 3 years), live in the DC home as your primary residence, and have good credit. Funding is limited each year; confirm with DC DHCD."
                             }
                         }
                     }
@@ -793,6 +837,9 @@ pub fn BuyingInputPanel(
                             }
                         }
                         button {
+                            role: "switch",
+                            aria_checked: property_data.read().enable_refinance,
+                            aria_label: "Refinance",
                             r#type: "button",
                             class: if property_data.read().enable_refinance {
                                 "relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full bg-monokai-purple transition-colors"
@@ -822,6 +869,7 @@ pub fn BuyingInputPanel(
                                     "Refinance After Year"
                                 }
                                 select {
+                                    aria_label: "Refinance After Year",
                                     class: if dark_mode {
                                         "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                     } else {
@@ -861,6 +909,7 @@ pub fn BuyingInputPanel(
                                     "New Loan Term"
                                 }
                                 select {
+                                    aria_label: "New Loan Term",
                                     class: if dark_mode {
                                         "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                     } else {
@@ -907,6 +956,7 @@ pub fn BuyingInputPanel(
                                     "Pay Closing Costs"
                                 }
                                 select {
+                                    aria_label: "Pay Closing Costs",
                                     class: if dark_mode {
                                         "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                     } else {
@@ -932,6 +982,7 @@ pub fn BuyingInputPanel(
                                         "HPAP at Refinance"
                                     }
                                     select {
+                                        aria_label: "HPAP at Refinance",
                                         class: if dark_mode {
                                         "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                     } else {
@@ -991,6 +1042,9 @@ pub fn BuyingInputPanel(
                             }
                         }
                         button {
+                            role: "switch",
+                            aria_checked: property_data.read().enable_tax_benefits,
+                            aria_label: "Enable Tax Benefits",
                             r#type: "button",
                             class: if property_data.read().enable_tax_benefits {
                                 if dark_mode {
@@ -1027,6 +1081,7 @@ pub fn BuyingInputPanel(
                                 "Filing Status"
                             }
                             select {
+                                aria_label: "Filing Status",
                                 class: if dark_mode {
                                     "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
                                 } else {
@@ -1035,11 +1090,11 @@ pub fn BuyingInputPanel(
                                 value: if matches!(property_data.read().filing_status, FilingStatus::Single) { "single" } else { "joint" },
                                 onchange: move |evt| {
                                     let mut data = property_data.write();
-                                    data.filing_status = if evt.value() == "joint" {
+                                    data.set_filing_status(if evt.value() == "joint" {
                                         FilingStatus::MarriedFilingJointly
                                     } else {
                                         FilingStatus::Single
-                                    };
+                                    });
                                 },
                                 option { value: "single", "Individual return ($16,100 std deduction)" }
                                 option { value: "joint", "Joint return ($32,200 std deduction)" }
@@ -1056,14 +1111,17 @@ pub fn BuyingInputPanel(
                                 let loan_amount = data.loan_amount();
                                 let annual_interest_rate = data.effective_interest_rate();
                                 let calculator = MortgageCalculator::new(loan_amount, annual_interest_rate, 30);
-                                let first_year_interest = calculator.calculate_interest_paid_in_year(1);
+                                let first_year_interest = calculator.calculate_deductible_interest_in_year(1);
 
                                 // Calculate tax savings
                                 data.calculate_annual_tax_savings(
                                     1,
-                                    first_year_interest,
+                                    first_year_interest
+                                        + data.deductible_pmi(data.monthly_pmi() * 12.0)
+                                        + data.deductible_points(),
                                     data.home_price,
                                     data.hoa_fee * 12.0,
+                                    1.0,
                                 )
                             },
                             on_percent_change: move |v| {
@@ -1083,13 +1141,19 @@ pub fn BuyingInputPanel(
                             dark_mode: dark_mode,
                         }
 
+                        if property_data.read().estimated_marginal_tax_rate() != property_data.read().marginal_tax_rate {
+                            p { class: if dark_mode { "text-xs text-monokai-yellow" } else { "text-xs text-monokaiLight-fgMuted" },
+                                "Your income and filing status suggest the {property_data.read().estimated_marginal_tax_rate()}% federal bracket (2026)."
+                            }
+                        }
+
                         // Household Income (drives state income tax and the SALT cap phase-down)
                         InputField {
                             label: "Household Income ($/year)",
                             value: property_data.read().household_income,
                             onchange: move |v| {
                                 let mut data = property_data.write();
-                                data.household_income = v;
+                                data.set_household_income(v);
                             },
                             tooltip: "Approximate annual household income (MAGI). Used to estimate state income tax and the SALT cap, which phases down above ~$505,000.",
                             min: Some(0.0),
@@ -1293,7 +1357,7 @@ fn InputField(
                 onblur: move |_| {
                     is_focused.set(false);
                     // Parse and update on blur
-                    if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&input_text()) {
+                    if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&input_text(), value) {
                         onchange.call(v);
                     }
                 },
@@ -1301,6 +1365,7 @@ fn InputField(
                     // Just track what user is typing, don't update value yet
                     input_text.set(evt.value());
                 },
+                aria_label: "{label}",
                 title: "{tooltip}"
             }
             if !is_valid && !range_text.is_empty() {
@@ -1371,7 +1436,7 @@ fn InterestRateField(
                 },
                 onblur: move |_| {
                     is_focused.set(false);
-                    if let Some(v) = crate::utils::CurrencyFormatter::parse_input(&input_text()) {
+                    if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&input_text(), value) {
                         let mut data = property_data.write();
                         data.interest_rate = v;
                     }
@@ -1379,6 +1444,7 @@ fn InterestRateField(
                 oninput: move |evt| {
                     input_text.set(evt.value());
                 },
+                aria_label: "Interest Rate (%)",
                 title: "Annual mortgage interest rate"
             }
             if let Some(info) = rate_info {

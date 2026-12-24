@@ -26,8 +26,11 @@ fn fetch_current_mortgage_rate() -> Option<(f64, String)> {
         api_key
     );
 
-    let response = reqwest::blocking::get(&url).ok()?;
-    let fred_data: FredResponse = response.json().ok()?;
+    // Retry a couple of times: one network hiccup shouldn't cost a week's rate update
+    let fred_data: FredResponse = (0..3).find_map(|attempt| {
+        std::thread::sleep(std::time::Duration::from_secs(attempt * 5));
+        reqwest::blocking::get(&url).ok()?.json().ok()
+    })?;
 
     fred_data.observations.first().and_then(|obs| {
         obs.value
@@ -42,6 +45,9 @@ fn build_tailwind_css() {
     println!("cargo:rerun-if-changed=assets/input.css");
     println!("cargo:rerun-if-changed=tailwind.config.js");
     println!("cargo:rerun-if-changed=src");
+    // Also rerun once `npm install` adds tailwindcss (or updates it)
+    println!("cargo:rerun-if-changed=node_modules/.bin/tailwindcss");
+    println!("cargo:rerun-if-changed=package-lock.json");
 
     // Use the locally-installed tailwindcss binary (requires `npm install` to have been run)
     let binary = if cfg!(windows) {
@@ -84,7 +90,14 @@ fn main() {
             (rate, Some(date))
         }
         None => {
-            let fallback = 5.99;
+            // Set by the weekly rate update: failing keeps the live site and its last rate
+            println!("cargo:rerun-if-env-changed=FRED_RATE_REQUIRED");
+            if env::var("FRED_RATE_REQUIRED").as_deref() == Ok("true") {
+                panic!(
+                    "Could not fetch the mortgage rate from FRED, and FRED_RATE_REQUIRED is set"
+                );
+            }
+            let fallback = 7.15; // Freddie Mac 30-year average, December 17, 2026
             println!("cargo:warning=Could not fetch mortgage rate from FRED (missing FRED_API_KEY or network error)");
             println!(
                 "cargo:warning=Using fallback mortgage rate: {:.2}%",
