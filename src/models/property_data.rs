@@ -121,7 +121,7 @@ pub const HPAP_MAX_HOUSEHOLD_SIZE: usize = 8;
 /// HPAP repayment schedule, determined by the household's income tier.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
 pub enum HpapRepayment {
-    /// Up to 80% MFI: no monthly payments; balance due on sale, refinance, or move-out
+    /// Up to 80% MFI: no monthly payments; balance due on sale, cash-out refinance, or move-out
     #[default]
     DeferredUntilSale,
     /// 81-110% MFI: deferred 5 years, then 0% principal-only
@@ -161,16 +161,17 @@ pub enum RefinanceCostPayment {
     PayCash,
 }
 
-/// What happens to an outstanding HPAP balance when refinancing (DHCD makes it due
-/// on refinance unless it approves keeping it in place)
+/// What happens to an outstanding HPAP balance when refinancing. DHCD can leave the loan in
+/// place, behind the new mortgage, when the refinance only lowers the payment or term.
+/// It comes due if the refinance takes out equity (never modeled here) or DHCD says no.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
 pub enum HpapAtRefinance {
     /// Added to the new mortgage (it starts costing interest)
-    #[default]
     RollIntoLoan,
     /// Paid off out of pocket in the refinance month
     PayCash,
     /// DHCD approves leaving the 0% loan in place
+    #[default]
     Keep,
 }
 
@@ -345,7 +346,7 @@ impl Default for PropertyData {
             refinance_term: RefinanceTerm::Years30,
             refinance_closing_cost_percent: DEFAULT_REFINANCE_CLOSING_COST_PERCENT,
             refinance_cost_payment: RefinanceCostPayment::RollIntoLoan,
-            hpap_at_refinance: HpapAtRefinance::RollIntoLoan,
+            hpap_at_refinance: HpapAtRefinance::Keep,
 
             // Tax benefits - enabled by default, user can disable
             enable_tax_benefits: true,
@@ -517,7 +518,7 @@ impl PropertyData {
     }
 
     /// Remaining HPAP balance after the given month's payment. The whole balance is due on
-    /// sale, refinance, or move-out; a planned refinance is handled by the engine.
+    /// sale or move-out; a planned refinance is handled by the engine.
     pub fn hpap_balance_after_month(&self, month: usize) -> f64 {
         let total = self.hpap_total_loan();
         match self.hpap_repayment() {

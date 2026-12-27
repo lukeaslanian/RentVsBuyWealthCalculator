@@ -43,7 +43,7 @@ impl RefinancePlan {
             return None;
         }
 
-        // HPAP is due on refinance unless DHCD approves keeping it
+        // HPAP stays in place if DHCD approves (the default); otherwise it is paid off here
         let hpap_balance = data.hpap_balance_after_month(after_month);
         let (hpap_rolled_in, hpap_paid_cash) = match data.hpap_at_refinance {
             HpapAtRefinance::RollIntoLoan => (hpap_balance, 0.0),
@@ -340,6 +340,8 @@ mod tests {
         data.down_payment_percent = data.hpap_full_use_down_payment_percent().unwrap();
         let hpap_balance = data.hpap_balance_after_month(60);
         assert!(hpap_balance > 0.0);
+        // HPAP stays in place unless the user picks another option
+        assert_eq!(data.hpap_at_refinance, HpapAtRefinance::Keep);
 
         data.hpap_at_refinance = HpapAtRefinance::RollIntoLoan;
         let rolled = RefinancePlan::from_property_data(&data).unwrap();

@@ -112,7 +112,7 @@ impl CityPreset {
             refinance_term: RefinanceTerm::Years30,
             refinance_closing_cost_percent: DEFAULT_REFINANCE_CLOSING_COST_PERCENT,
             refinance_cost_payment: RefinanceCostPayment::RollIntoLoan,
-            hpap_at_refinance: HpapAtRefinance::RollIntoLoan,
+            hpap_at_refinance: HpapAtRefinance::Keep,
             // Tax benefits - enabled by default, user can disable
             enable_tax_benefits: true,
             filing_status: FilingStatus::Single,

@@ -819,7 +819,7 @@ pub fn BuyingInputPanel(
                             }
 
                             p { class: if dark_mode { "text-xs text-monokai-fgDim italic" } else { "text-xs text-monokaiLight-fgDim italic" },
-                                "Note: HPAP is a 0% loan, due in full when you sell, refinance, or stop living there (the model assumes you stay; use the Refinance section to model a refinance). You must be a first-time buyer (no home ownership in the last 3 years), live in the DC home as your primary residence, and have good credit. Funding is limited each year; confirm with DC DHCD."
+                                "Note: HPAP is a 0% loan, due in full when you sell, refinance to take out equity, or stop living there (the model assumes you stay; use the Refinance section to model a refinance). You must be a first-time buyer (no home ownership in the last 3 years), live in the DC home as your primary residence, and have good credit. Funding is limited each year; confirm with DC DHCD."
                             }
                         }
                     }
@@ -997,16 +997,16 @@ pub fn BuyingInputPanel(
                                             let mut data = property_data.write();
                                             data.hpap_at_refinance = match evt.value().as_str() {
                                                 "cash" => HpapAtRefinance::PayCash,
-                                                "keep" => HpapAtRefinance::Keep,
-                                                _ => HpapAtRefinance::RollIntoLoan,
+                                                "roll" => HpapAtRefinance::RollIntoLoan,
+                                                _ => HpapAtRefinance::Keep,
                                             };
                                         },
+                                        option { value: "keep", "Keep it (needs DHCD approval)" }
                                         option { value: "roll", "Roll into the new loan (starts costing interest)" }
                                         option { value: "cash", "Pay it off in cash" }
-                                        option { value: "keep", "Keep it (DHCD approves)" }
                                     }
                                     p { class: if dark_mode { "text-xs text-monokai-fgDim italic mt-1" } else { "text-xs text-monokaiLight-fgDim italic mt-1" },
-                                        "DHCD makes HPAP due on refinance unless it approves keeping it in place."
+                                        "DHCD can leave HPAP in place when you refinance only to lower your payment or term. Ask at least 60 days before closing. If your loans would total more than 95% of the home's value or DHCD says no, choose another option."
                                     }
                                 }
                             }

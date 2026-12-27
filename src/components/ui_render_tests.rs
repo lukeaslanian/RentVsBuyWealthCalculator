@@ -303,7 +303,7 @@ fn refinance_with_hpap_offers_hpap_choice_and_cash_due() {
     data.hpap_at_refinance = crate::models::HpapAtRefinance::PayCash;
     let text = visible_text(&render_buying_panel(data));
     assert!(text.contains("HPAP at Refinance"));
-    assert!(text.contains("DHCD makes HPAP due on refinance"));
+    assert!(text.contains("DHCD can leave HPAP in place"));
     assert!(text.contains("Cash due at refinance:"));
 }
 
