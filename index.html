@@ -4,6 +4,10 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>{app_title}</title>
+        <link
+            rel="icon"
+            href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a9dc76'/%3E%3Cpath d='M7 16l9-8 9 8M10 14v10h12V14' fill='none' stroke='%232d2a2e' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+        />
 
         <!-- Font Awesome Icons -->
         <link
@@ -11,103 +15,28 @@
             href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
         />
 
-        <!-- ECharts (required for charming charts) -->
-        <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
-
+        <!-- Shown until the app has loaded. Everything else is in assets/input.css. -->
         <style>
             body {
                 margin: 0;
-                font-family: "Helvetica Neue", "Helvetica", "Arial", sans-serif;
-                -webkit-font-smoothing: antialiased;
-                -moz-osx-font-smoothing: grayscale;
             }
 
-            /* Dark mode scrollbar (Monokai Pro) */
-            .dark ::-webkit-scrollbar {
-                width: 10px;
+            #loading {
+                display: grid;
+                place-items: center;
+                min-height: 100vh;
+                background: #221f22;
+                color: #c1c0c0;
+                font-family: system-ui, sans-serif;
             }
 
-            .dark ::-webkit-scrollbar-track {
-                background: #2d2a2e;
-            }
-
-            .dark ::-webkit-scrollbar-thumb {
-                background: #5b595c;
-                border-radius: 5px;
-            }
-
-            .dark ::-webkit-scrollbar-thumb:hover {
-                background: #727072;
-            }
-
-            /* Light mode scrollbar (Monokai Light) */
-            ::-webkit-scrollbar {
-                width: 10px;
-            }
-
-            ::-webkit-scrollbar-track {
-                background: #f1f1eb;
-            }
-
-            ::-webkit-scrollbar-thumb {
-                background: #c0c0b8;
-                border-radius: 5px;
-            }
-
-            ::-webkit-scrollbar-thumb:hover {
-                background: #a0a098;
-            }
-
-            /* Entrance animations */
-            @keyframes fadeInUp {
-                from {
-                    opacity: 0;
-                    transform: translateY(20px);
-                }
-                to {
-                    opacity: 1;
-                    transform: translateY(0);
-                }
-            }
-
-            @keyframes fadeInScale {
-                from {
-                    opacity: 0;
-                    transform: scale(0.95);
-                }
-                to {
-                    opacity: 1;
-                    transform: scale(1);
-                }
-            }
-
-            .animate-fade-in-up {
-                animation: fadeInUp 0.5s ease-out forwards;
-            }
-
-            .animate-fade-in-scale {
-                animation: fadeInScale 0.4s ease-out forwards;
-            }
-
-            .animate-delay-100 {
-                animation-delay: 0.1s;
-                opacity: 0;
-            }
-            .animate-delay-200 {
-                animation-delay: 0.2s;
-                opacity: 0;
-            }
-            .animate-delay-300 {
-                animation-delay: 0.3s;
-                opacity: 0;
-            }
-            .animate-delay-400 {
-                animation-delay: 0.4s;
-                opacity: 0;
+            #main:not(:empty) + #loading {
+                display: none;
             }
         </style>
     </head>
-    <body class="bg-monokaiLight-bg">
+    <body>
         <div id="main"></div>
+        <div id="loading">Loading the calculator…</div>
     </body>
 </html>

@@ -1,3 +1,162 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+    /* Light theme. The chart colors in src/components/chart.rs match these. */
+    :root {
+        --page: 244 243 237;
+        --surface: 255 255 255;
+        --raised: 246 245 240;
+        --line: 217 216 207;
+        --ink: 39 40 34;
+        --muted: 85 86 79;
+        --faint: 109 110 102;
+        --accent: 74 122 28;
+        --on-accent: 255 255 255;
+        --buy: 14 134 168;
+        --rent: 201 89 26;
+        --danger: 201 42 75;
+        color-scheme: light;
+    }
+
+    /* Dark theme (Monokai Pro) */
+    :root:has(.dark),
+    .dark {
+        --page: 34 31 34;
+        --surface: 45 42 46;
+        --raised: 56 53 57;
+        --line: 74 71 75;
+        --ink: 252 252 250;
+        --muted: 193 192 192;
+        --faint: 160 158 161;
+        --accent: 169 220 118;
+        --on-accent: 45 42 46;
+        --buy: 47 168 196;
+        --rent: 233 123 65;
+        --danger: 255 97 136;
+        color-scheme: dark;
+    }
+
+    html {
+        background: rgb(var(--page));
+        /* Keeps the field with focus out from under the tab bar */
+        scroll-padding-top: 4rem;
+        scrollbar-color: rgb(var(--faint) / 0.5) transparent;
+    }
+
+    body {
+        @apply text-ink antialiased;
+    }
+
+    :focus-visible {
+        @apply outline outline-2 outline-offset-2 outline-accent;
+    }
+}
+
+@layer components {
+    .card {
+        @apply rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-6;
+    }
+
+    .card-title {
+        @apply text-lg font-semibold text-ink;
+    }
+
+    /* Darker inset box for the options a switch reveals */
+    .well {
+        @apply rounded-lg bg-page p-4;
+    }
+
+    .field-label {
+        @apply text-sm font-medium text-muted;
+    }
+
+    .field-input {
+        @apply h-11 w-full rounded-lg border border-line bg-raised px-3 text-base text-ink transition-colors hover:border-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30;
+    }
+
+    .field-input[aria-invalid="true"] {
+        @apply border-danger focus:ring-danger/30;
+    }
+
+    .field-input:disabled {
+        @apply cursor-not-allowed border-dashed bg-transparent text-muted hover:border-line;
+    }
+
+    select.field-input {
+        @apply cursor-pointer appearance-none bg-no-repeat pr-9;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23939293' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+        background-position: right 0.6rem center;
+        background-size: 1.25rem;
+    }
+
+    .field-hint {
+        @apply text-xs leading-relaxed text-faint;
+    }
+
+    .field-error {
+        @apply mt-1 text-xs text-danger;
+    }
+
+    .btn {
+        @apply inline-flex min-h-[2.75rem] items-center justify-center gap-2 rounded-lg px-5 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
+    }
+
+    .btn-primary {
+        @apply btn bg-accent text-on-accent enabled:hover:opacity-90;
+    }
+
+    .btn-quiet {
+        @apply btn border border-line text-muted enabled:hover:bg-raised enabled:hover:text-ink;
+    }
+
+    /* Collapsible group of fields */
+    .section > summary {
+        @apply flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg py-3 font-semibold text-ink;
+    }
+
+    .section > summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .section > summary::after {
+        content: "";
+        @apply mr-1 h-2 w-2 shrink-0 -translate-y-0.5 rotate-45 border-b-2 border-r-2 border-faint transition-transform;
+    }
+
+    .section:not([open]) > summary::after {
+        @apply translate-y-0 -rotate-45;
+    }
+
+    /* A closed group still shows that a field inside needs fixing */
+    .section:not([open]):has([aria-invalid="true"]) > summary {
+        @apply text-danger;
+    }
+
+    /* ECharts is still on its way */
+    .chart:empty::before {
+        content: "Loading chart…";
+        @apply grid h-full place-items-center text-sm text-faint;
+    }
+
+    .enter {
+        animation: enter 0.35s ease-out both;
+    }
+}
+
+@keyframes enter {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}

@@ -1,22 +1,21 @@
+use crate::components::input::fields::{InputField, SwitchField};
 use crate::components::input::DualInputField;
 use crate::models::RentalData;
 use dioxus::prelude::*;
 
 #[component]
-pub fn RentalInputPanel(
-    rental_data: Signal<RentalData>,
-    #[props(default = false)] dark_mode: bool,
-) -> Element {
+pub fn RentalInputPanel(rental_data: Signal<RentalData>) -> Element {
     rsx! {
-        div { class: if dark_mode { "bg-monokai-bgLight rounded-lg shadow p-6" } else { "bg-monokaiLight-bgLight rounded-lg shadow p-6" },
-            h2 { class: if dark_mode { "text-xl font-semibold text-monokai-fg mb-4" } else { "text-xl font-semibold text-monokaiLight-fg mb-4" },
+        div { class: "card border-t-4 border-t-rent",
+            h2 { class: "card-title flex items-center gap-2",
+                i { class: "fa-solid fa-building text-rent" }
                 "Renting Scenario"
             }
-            p { class: if dark_mode { "text-sm text-monokai-fgMuted mb-6 italic" } else { "text-sm text-monokaiLight-fgMuted mb-6 italic" },
+            p { class: "mb-4 mt-1 text-sm text-muted",
                 "Renter invests down payment savings immediately. Any monthly savings vs owning are invested."
             }
 
-            div { class: "space-y-4",
+            div { class: "grid grid-cols-1 items-start gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-1",
                 // Monthly Rent
                 InputField {
                     label: "Monthly Rent ($)",
@@ -30,7 +29,6 @@ pub fn RentalInputPanel(
                     max: Some(50_000.0),
                     min_exclusive: true,
                     max_exclusive: true,
-                    dark_mode: dark_mode,
                 }
 
                 // Amenity Fees
@@ -43,7 +41,6 @@ pub fn RentalInputPanel(
                     },
                     tooltip: "Monthly amenity fees (parking, gym, etc.)",
                     min: Some(0.0),
-                    dark_mode: dark_mode,
                 }
 
                 // Non-included Utilities
@@ -56,7 +53,6 @@ pub fn RentalInputPanel(
                     },
                     tooltip: "Monthly utilities you pay separately",
                     min: Some(0.0),
-                    dark_mode: dark_mode,
                 }
 
                 // Renters Insurance
@@ -69,7 +65,6 @@ pub fn RentalInputPanel(
                     },
                     tooltip: "Monthly renters insurance",
                     min: Some(0.0),
-                    dark_mode: dark_mode,
                 }
 
                 // Rent Increase Rate % and $
@@ -102,7 +97,6 @@ pub fn RentalInputPanel(
                     dollar_min: Some(0.0),
                     dollar_max: Some(rental_data.read().monthly_rent * 12.0 * 0.50),
                     dollar_max_exclusive: true,
-                    dark_mode: dark_mode,
                 }
 
                 // Security Deposit
@@ -115,51 +109,21 @@ pub fn RentalInputPanel(
                     },
                     tooltip: "Upfront security deposit (typically 1 month's rent)",
                     min: Some(0.0),
-                    dark_mode: dark_mode,
                 }
 
-                // Broker Fee Section
-                div { class: if dark_mode { "border-t border-monokai-bgLighter pt-4 mt-4" } else { "border-t border-monokaiLight-border pt-4 mt-4" },
-                    // Broker Fee Toggle
-                    div { class: "flex items-center justify-between mb-3",
-                        div {
-                            label { class: if dark_mode { "text-sm font-medium text-monokai-fg" } else { "text-sm font-medium text-monokaiLight-fg" },
-                                "Broker's Fee"
-                            }
-                            p { class: if dark_mode { "text-xs text-monokai-fgMuted" } else { "text-xs text-monokaiLight-fgMuted" },
-                                "Common in NYC and some other markets"
-                            }
-                        }
-                        button {
-                            role: "switch",
-                            aria_checked: rental_data.read().enable_broker_fee,
-                            aria_label: "Broker's Fee",
-                            class: if rental_data.read().enable_broker_fee {
-                                "relative inline-flex h-6 w-11 items-center rounded-full bg-monokai-purple transition-colors"
-                            } else {
-                                if dark_mode {
-                                    "relative inline-flex h-6 w-11 items-center rounded-full bg-monokai-bgLighter transition-colors"
-                                } else {
-                                    "relative inline-flex h-6 w-11 items-center rounded-full bg-monokaiLight-border transition-colors"
-                                }
-                            },
-                            onclick: move |_| {
-                                let mut data = rental_data.write();
-                                data.enable_broker_fee = !data.enable_broker_fee;
-                            },
-                            span {
-                                class: if rental_data.read().enable_broker_fee {
-                                    "inline-block h-4 w-4 transform rounded-full bg-white transition-transform translate-x-6"
-                                } else {
-                                    "inline-block h-4 w-4 transform rounded-full bg-white transition-transform translate-x-1"
-                                },
-                            }
-                        }
+                // Broker's fee, with its amount once it's on
+                div { class: "space-y-3 border-t border-line pt-4 sm:col-span-2 lg:col-span-1",
+                    SwitchField {
+                        label: "Broker's Fee",
+                        description: "Common in NYC and some other markets",
+                        checked: rental_data.read().enable_broker_fee,
+                        ontoggle: move |_| {
+                            let mut data = rental_data.write();
+                            data.enable_broker_fee = !data.enable_broker_fee;
+                        },
                     }
-
-                    // Broker Fee Percentage (only shown when enabled)
                     if rental_data.read().enable_broker_fee {
-                        div { class: if dark_mode { "bg-monokai-bgLighter rounded-lg p-4 space-y-3" } else { "bg-monokaiLight-bg rounded-lg p-4 space-y-3" },
+                        div { class: "well",
                             DualInputField {
                                 label: "Broker Fee",
                                 percent_value: rental_data.read().broker_fee_percent,
@@ -187,132 +151,9 @@ pub fn RentalInputPanel(
                                 percent_max: Some(100.0),
                                 dollar_min: Some(0.0),
                                 dollar_max: Some(rental_data.read().monthly_rent * 12.0),
-                                dark_mode: dark_mode,
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-/// Format a number as currency with commas and 2 decimal places ("$1,234.56").
-/// Delegates to the shared formatter, which rounds to cents before splitting dollars and
-/// cents (so $7,999.9999 shows as $8,000.00, not "$7,999.100").
-fn format_currency_input(value: f64) -> String {
-    crate::utils::CurrencyFormatter::format_currency(value)
-}
-
-#[component]
-fn InputField(
-    label: String,
-    value: f64,
-    onchange: EventHandler<f64>,
-    tooltip: String,
-    #[props(default = None)] min: Option<f64>,
-    #[props(default = None)] max: Option<f64>,
-    #[props(default = false)] min_exclusive: bool,
-    #[props(default = false)] max_exclusive: bool,
-    #[props(default = false)] dark_mode: bool,
-) -> Element {
-    let mut is_focused = use_signal(|| false);
-    let mut input_text = use_signal(String::new);
-
-    // Validate the value
-    let is_valid = {
-        let mut valid = true;
-        if let Some(min_val) = min {
-            if min_exclusive {
-                if value <= min_val {
-                    valid = false;
-                }
-            } else if value < min_val {
-                valid = false;
-            }
-        }
-        if let Some(max_val) = max {
-            if max_exclusive {
-                if value >= max_val {
-                    valid = false;
-                }
-            } else if value > max_val {
-                valid = false;
-            }
-        }
-        valid
-    };
-
-    // Build range text
-    let range_text = match (min, max, min_exclusive, max_exclusive) {
-        (Some(min_val), Some(max_val), min_ex, max_ex) => {
-            let min_op = if min_ex { ">" } else { ">=" };
-            let max_op = if max_ex { "<" } else { "<=" };
-            format!(
-                "Valid range: {} {} and {} {}",
-                min_op, min_val, max_op, max_val
-            )
-        }
-        (Some(min_val), None, min_ex, _) => {
-            let min_op = if min_ex { ">" } else { ">=" };
-            format!("Must be {} {}", min_op, min_val)
-        }
-        (None, Some(max_val), _, max_ex) => {
-            let max_op = if max_ex { "<" } else { "<=" };
-            format!("Must be {} {}", max_op, max_val)
-        }
-        (None, None, _, _) => String::new(),
-    };
-
-    rsx! {
-        div {
-            label { class: if dark_mode { "block text-sm font-medium text-monokai-fgMuted mb-1" } else { "block text-sm font-medium text-monokaiLight-fgMuted mb-1" },
-                "{label}"
-            }
-            input {
-                r#type: "text",
-                class: if dark_mode {
-                    if is_valid {
-                        "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
-                    } else {
-                        "w-full px-3 py-2 border border-monokai-red bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-red focus:border-monokai-red"
-                    }
-                } else {
-                    if is_valid {
-                        "w-full px-3 py-2 border border-monokaiLight-border bg-monokaiLight-bg text-monokaiLight-fg rounded-md shadow-sm focus:ring-monokaiLight-blue focus:border-monokaiLight-blue"
-                    } else {
-                        "w-full px-3 py-2 border border-monokaiLight-red bg-monokaiLight-bg text-monokaiLight-fg rounded-md shadow-sm focus:ring-monokaiLight-red focus:border-monokaiLight-red"
-                    }
-                },
-                value: if is_focused() {
-                    input_text()
-                } else {
-                    format_currency_input(value)
-                },
-                inputmode: "decimal",
-                onfocus: move |_| {
-                    is_focused.set(true);
-                    input_text.set(value.to_string());
-                },
-                onblur: move |_| {
-                    is_focused.set(false);
-                    if let Some(v) = crate::utils::CurrencyFormatter::parse_edit(&input_text(), value) {
-                        onchange.call(v);
-                    }
-                },
-                oninput: move |evt| {
-                    input_text.set(evt.value());
-                },
-                aria_label: "{label}",
-                title: "{tooltip}"
-            }
-            if !is_valid && !range_text.is_empty() {
-                p { class: if dark_mode { "text-xs text-monokai-red mt-1" } else { "text-xs text-monokaiLight-red mt-1" },
-                    "{range_text}"
-                }
-            } else if is_valid && !range_text.is_empty() {
-                p { class: if dark_mode { "text-xs text-monokai-fgDim mt-1" } else { "text-xs text-monokaiLight-fgDim mt-1" },
-                    "{range_text}"
                 }
             }
         }

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use dioxus::launch;
 use rent_vs_buy_calculator::App;
 

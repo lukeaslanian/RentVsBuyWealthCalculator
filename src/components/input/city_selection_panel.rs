@@ -1,3 +1,4 @@
+use crate::components::input::fields::{options, SelectField};
 use crate::models::{CityPreset, InvestmentParameters, PropertyData, RentalData};
 use dioxus::prelude::*;
 
@@ -188,7 +189,6 @@ pub fn CitySelectionPanel(
     investment_params: Signal<InvestmentParameters>,
     selected_city: Signal<String>,
     selected_bedrooms: Signal<String>,
-    #[props(default = false)] dark_mode: bool,
 ) -> Element {
     let cities = [
         NO_SELECTION,
@@ -198,6 +198,7 @@ pub fn CitySelectionPanel(
         "San Francisco",
     ];
     let bedroom_options = [NO_SELECTION, "Studio", "1BR", "2BR", "3BR"];
+    let nothing_selected = selected_city() == NO_SELECTION || selected_bedrooms() == NO_SELECTION;
 
     // Check if current data matches the selected preset
     let current_matches_preset = use_memo(move || {
@@ -267,94 +268,44 @@ pub fn CitySelectionPanel(
     };
 
     rsx! {
-        div { class: if dark_mode { "bg-monokai-bgLight rounded-lg shadow p-6" } else { "bg-monokaiLight-bgLight rounded-lg shadow p-6" },
-            h2 { class: if dark_mode { "text-xl font-semibold text-monokai-fg mb-4" } else { "text-xl font-semibold text-monokaiLight-fg mb-4" },
-                "City Presets"
+        div { class: "card",
+            div { class: "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1",
+                h2 { class: "card-title", "City Presets" }
+                // What the inputs hold now
+                p { class: "text-sm text-muted",
+                    "Current: "
+                    if nothing_selected {
+                        "None selected"
+                    } else if current_matches_preset() {
+                        span { class: "font-semibold text-ink", "{selected_city()} - {selected_bedrooms()}" }
+                    } else {
+                        "Custom (no preset)"
+                    }
+                }
             }
-            p { class: if dark_mode { "text-sm text-monokai-fgMuted mb-4" } else { "text-sm text-monokaiLight-fgMuted mb-4" },
+            p { class: "mb-4 mt-1 text-sm text-muted",
                 "Load pre-configured values for major cities"
             }
 
-            div { class: "grid grid-cols-1 md:grid-cols-3 gap-4 items-end",
-                // City dropdown
-                div { class: "flex-1",
-                    label { class: if dark_mode { "block text-sm font-medium text-monokai-fgMuted mb-2" } else { "block text-sm font-medium text-monokaiLight-fgMuted mb-2" },
-                        "City"
-                    }
-                    select {
-                        aria_label: "City",
-                        class: if dark_mode {
-                            "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
-                        } else {
-                            "w-full px-3 py-2 border border-monokaiLight-border bg-monokaiLight-bg text-monokaiLight-fg rounded-md shadow-sm focus:ring-monokaiLight-blue focus:border-monokaiLight-blue"
-                        },
-                        value: "{selected_city()}",
-                        onchange: move |evt| {
-                            selected_city.set(evt.value());
-                        },
-                        for city in cities.iter() {
-                            option {
-                                value: "{city}",
-                                selected: *city == selected_city(),
-                                "{city}"
-                            }
-                        }
-                    }
+            div { class: "grid grid-cols-2 items-end gap-4 sm:grid-cols-[1fr_1fr_auto]",
+                SelectField {
+                    label: "City",
+                    value: selected_city(),
+                    options: options(&cities.map(|city| (city, city))),
+                    onchange: move |city| selected_city.set(city),
                 }
-
-                // Bedroom dropdown
-                div { class: "flex-1",
-                    label { class: if dark_mode { "block text-sm font-medium text-monokai-fgMuted mb-2" } else { "block text-sm font-medium text-monokaiLight-fgMuted mb-2" },
-                        "Size"
-                    }
-                    select {
-                        aria_label: "Size",
-                        class: if dark_mode {
-                            "w-full px-3 py-2 border border-monokai-border bg-monokai-bgLighter text-monokai-fg rounded-md shadow-sm focus:ring-monokai-blue focus:border-monokai-blue"
-                        } else {
-                            "w-full px-3 py-2 border border-monokaiLight-border bg-monokaiLight-bg text-monokaiLight-fg rounded-md shadow-sm focus:ring-monokaiLight-blue focus:border-monokaiLight-blue"
-                        },
-                        value: "{selected_bedrooms()}",
-                        onchange: move |evt| {
-                            selected_bedrooms.set(evt.value());
-                        },
-                        for bedroom in bedroom_options.iter() {
-                            option {
-                                value: "{bedroom}",
-                                selected: *bedroom == selected_bedrooms(),
-                                "{bedroom}"
-                            }
-                        }
-                    }
+                SelectField {
+                    label: "Size",
+                    value: selected_bedrooms(),
+                    options: options(&bedroom_options.map(|size| (size, size))),
+                    onchange: move |size| selected_bedrooms.set(size),
                 }
-
-                // Load button
                 button {
-                    class: if dark_mode {
-                        "px-6 py-2 bg-monokai-green text-monokai-bg font-medium rounded-md hover:opacity-90 shadow-sm transition"
-                    } else {
-                        "px-6 py-2 bg-monokaiLight-green text-white font-medium rounded-md hover:opacity-90 shadow-sm transition"
-                    },
+                    r#type: "button",
+                    class: "btn-primary col-span-2 sm:col-span-1",
+                    disabled: nothing_selected,
                     onclick: load_preset,
                     "Load Preset"
-                }
-            }
-
-            // Preview of what will be loaded
-            div { class: if dark_mode { "mt-4 p-3 bg-monokai-bgLighter border border-monokai-border rounded-md" } else { "mt-4 p-3 bg-monokaiLight-bgDark border border-monokaiLight-border rounded-md" },
-                p { class: if dark_mode { "text-sm text-monokai-fgMuted" } else { "text-sm text-monokaiLight-fgMuted" },
-                    span { class: "font-semibold", "Current: " }
-                    if selected_city() == NO_SELECTION || selected_bedrooms() == NO_SELECTION {
-                        span { class: if dark_mode { "italic text-monokai-fgDim" } else { "italic text-monokaiLight-fgDim" },
-                            "None selected"
-                        }
-                    } else if current_matches_preset() {
-                        "{selected_city()} - {selected_bedrooms()}"
-                    } else {
-                        span { class: if dark_mode { "italic text-monokai-fgDim" } else { "italic text-monokaiLight-fgDim" },
-                            "Custom (no preset)"
-                        }
-                    }
                 }
             }
         }

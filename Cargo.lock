@@ -275,10 +275,7 @@ checksum = "88f802d7b8011655a1162e04e6e6849bb57baae3c0ea7026c64ba280d80d1d77"
 dependencies = [
  "handlebars",
  "serde",
- "serde-wasm-bindgen",
  "serde_json",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
@@ -2604,11 +2601,15 @@ dependencies = [
  "dioxus-ssr",
  "getrandom 0.2.17",
  "gloo-timers",
+ "js-sys",
  "proptest",
  "rand 0.8.8",
  "reqwest",
  "serde",
+ "serde-wasm-bindgen",
  "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

@@ -201,10 +201,7 @@ fn hpap_own_max_mode_without_max_shows_red_warning() {
     let text = visible_text(&html);
     assert!(text.contains("Down Payment (incl. HPAP)"));
     assert!(text.contains("you haven't entered your maximum, so no HPAP is applied"));
-    assert!(
-        html.contains("text-monokaiLight-red"),
-        "warning is styled red"
-    );
+    assert!(html.contains("text-danger"), "warning is styled red");
     assert!(!text.contains("HPAP Amount to Use"), "nothing to use yet");
     // "I know my maximum" is the first option
     assert!(position(&text, "I know my maximum") < position(&text, "Calculate it for me"));

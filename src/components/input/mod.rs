@@ -1,6 +1,7 @@
 mod buying_panel;
 mod city_selection_panel;
 mod dual_input_field;
+mod fields;
 mod rental_panel;
 mod shared_params_panel;
 

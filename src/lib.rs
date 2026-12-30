@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 // Module declarations
 pub mod calculators;
 pub mod components;

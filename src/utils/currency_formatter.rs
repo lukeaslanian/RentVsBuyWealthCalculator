@@ -33,6 +33,13 @@ impl CurrencyFormatter {
         }
     }
 
+    /// Format a value as whole dollars (e.g., "$1,235"), for results where cents are noise
+    pub fn format_whole(value: f64) -> String {
+        // Adding 0.0 turns a rounded "-0" into "0"
+        let formatted = Self::format_currency(value.round() + 0.0);
+        formatted.trim_end_matches(".00").to_string()
+    }
+
     /// Parse what a user typed into a number input. Ignores "$", ",", "%" and spaces,
     /// so "$8,000", "10%" and " 1,234.5 " all work. Returns None for anything that isn't
     /// a finite number, including "inf" and "NaN", which Rust's parser would otherwise
@@ -60,6 +67,14 @@ impl CurrencyFormatter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_format_whole() {
+        assert_eq!(CurrencyFormatter::format_whole(1234.5), "$1,235");
+        assert_eq!(CurrencyFormatter::format_whole(-1_000_000.2), "-$1,000,000");
+        assert_eq!(CurrencyFormatter::format_whole(-0.4), "$0");
+        assert_eq!(CurrencyFormatter::format_whole(100.0), "$100");
+    }
 
     #[test]
     fn test_parse_input() {

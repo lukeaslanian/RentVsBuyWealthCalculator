@@ -1,9 +1,16 @@
+use super::chart::load_echarts;
 use super::input::*;
 use super::results::*;
 use super::MonteCarloPanel;
 use crate::calculators::WealthAnalysisEngine;
 use crate::models::{FinancialResults, InvestmentParameters, PropertyData, RentalData};
 use dioxus::prelude::*;
+
+// The build links this from index.html, so the form never shows up without its styles
+const _: Asset = asset!(
+    "/assets/tailwind.css",
+    AssetOptions::css().with_static_head(true)
+);
 
 #[component]
 pub fn App() -> Element {
@@ -19,6 +26,22 @@ pub fn App() -> Element {
     let mut selected_bedrooms = use_signal(|| NO_SELECTION.to_string());
     let mut dark_mode = use_signal(|| true); // Dark mode enabled by default
 
+    // The first tab has no charts, so their library can wait until the form is up
+    use_effect(|| {
+        spawn(async {
+            // If this fails, the charts try again and say so
+            let _ = load_echarts().await;
+        });
+    });
+
+    // Tabs differ in length, so start each one at its top
+    let mut open_tab = move |tab: i32| {
+        active_tab.set(tab);
+        if let Some(window) = web_sys::window() {
+            window.scroll_to_with_x_and_y(0.0, 0.0);
+        }
+    };
+
     // Checks all inputs. If any are out of range, shows what to fix on the Input tab.
     let mut inputs_ok = move || {
         let problem = if !property_data.read().is_valid() {
@@ -32,7 +55,7 @@ pub fn App() -> Element {
         };
         error_message.set(problem.map(str::to_string));
         if problem.is_some() {
-            active_tab.set(0);
+            open_tab(0);
         }
         problem.is_none()
     };
@@ -50,7 +73,7 @@ pub fn App() -> Element {
         );
         engine.run_analysis();
         results.set(engine.results().cloned());
-        active_tab.set(1);
+        open_tab(1);
     };
 
     // Reset handler
@@ -61,200 +84,110 @@ pub fn App() -> Element {
         selected_city.set(NO_SELECTION.to_string());
         selected_bedrooms.set(NO_SELECTION.to_string());
         results.set(None);
-        active_tab.set(0);
         error_message.set(None);
+        open_tab(0);
     };
 
     rsx! {
-        document::Link { rel: "stylesheet", href: asset!("/assets/tailwind.css") }
         div {
-            class: if dark_mode() { "min-h-screen bg-monokai-bg dark" } else { "min-h-screen bg-monokaiLight-bg" },
-            // Header
-            div { class: if dark_mode() { "bg-monokai-bgLight shadow-sm border-b border-monokai-border" } else { "bg-monokaiLight-bgLight shadow-sm border-b border-monokaiLight-border" },
-                div { class: "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex justify-between items-center",
-                    div {
-                        h1 { class: if dark_mode() { "text-3xl font-bold text-monokai-fg" } else { "text-3xl font-bold text-monokaiLight-fg" },
-                            "To Buy Or Not To Buy"
+            class: if dark_mode() { "dark min-h-screen bg-page text-ink" } else { "min-h-screen bg-page text-ink" },
+
+            header { class: "bg-surface",
+                div { class: "mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 pb-2 pt-4 sm:px-6 sm:pt-5 lg:px-8",
+                    div { class: "flex items-center gap-3",
+                        span { class: "hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-lg text-on-accent sm:flex",
+                            i { class: "fa-solid fa-house" }
                         }
-                        p { class: if dark_mode() { "mt-1 text-sm text-monokai-fgMuted" } else { "mt-1 text-sm text-monokaiLight-fgMuted" },
-                            "Rent vs. Buy Calculator - Compare 30-year wealth outcomes"
+                        div {
+                            h1 { class: "text-2xl font-bold tracking-tight sm:text-3xl", "To Buy Or Not To Buy" }
+                            p { class: "text-sm text-muted",
+                                "Rent vs. Buy Calculator"
+                                span { class: "hidden sm:inline", " - Compare long-term wealth outcomes" }
+                            }
                         }
                     }
 
                     // Dark mode toggle
                     button {
-                        class: if dark_mode() {
-                            "p-2 rounded-lg bg-monokai-bgLighter hover:bg-monokai-bgHighlight transition"
-                        } else {
-                            "p-2 rounded-lg bg-monokaiLight-bgDark hover:bg-monokaiLight-bgHighlight transition"
-                        },
+                        r#type: "button",
+                        class: "flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line text-muted transition hover:bg-raised hover:text-ink",
                         onclick: move |_| dark_mode.set(!dark_mode()),
                         title: if dark_mode() { "Switch to light mode" } else { "Switch to dark mode" },
                         aria_label: if dark_mode() { "Switch to light mode" } else { "Switch to dark mode" },
-                        if dark_mode() {
-                            // Sun icon for light mode
-                            svg {
-                                class: "w-6 h-6 text-monokai-yellow",
-                                xmlns: "http://www.w3.org/2000/svg",
-                                fill: "none",
-                                view_box: "0 0 24 24",
-                                stroke: "currentColor",
-                                path {
-                                    stroke_linecap: "round",
-                                    stroke_linejoin: "round",
-                                    stroke_width: "2",
-                                    d: "M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
-                                }
-                            }
-                        } else {
-                            // Moon icon for dark mode
-                            svg {
-                                class: "w-6 h-6 text-monokaiLight-purple",
-                                xmlns: "http://www.w3.org/2000/svg",
-                                fill: "none",
-                                view_box: "0 0 24 24",
-                                stroke: "currentColor",
-                                path {
-                                    stroke_linecap: "round",
-                                    stroke_linejoin: "round",
-                                    stroke_width: "2",
-                                    d: "M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-                                }
-                            }
-                        }
+                        i { class: if dark_mode() { "fa-solid fa-sun" } else { "fa-solid fa-moon" } }
                     }
                 }
             }
 
-            // Error message
-            if let Some(err) = error_message.read().as_ref() {
-                div { class: "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4",
-                    div { role: "alert", class: if dark_mode() { "bg-monokai-bgLighter border-l-4 border-monokai-red p-4 rounded" } else { "bg-monokaiLight-bgDark border-l-4 border-monokaiLight-red p-4 rounded" },
-                        p { class: if dark_mode() { "text-sm text-monokai-red" } else { "text-sm text-monokaiLight-red" }, "{err}" }
+            // Tabs stay on screen, so results are one tap away from anywhere in the form
+            div { class: "sticky top-0 z-20 border-b border-line bg-surface",
+                nav { class: "mx-auto flex max-w-7xl px-2 sm:gap-2 sm:px-4 lg:px-6", role: "tablist",
+                    TabButton {
+                        label: "Input",
+                        icon: "fa-solid fa-sliders",
+                        selected: active_tab() == 0,
+                        onselect: move |_| open_tab(0),
+                    }
+                    TabButton {
+                        label: "Results",
+                        icon: "fa-solid fa-chart-line",
+                        selected: active_tab() == 1,
+                        onselect: move |_| show_results(),
+                    }
+                    TabButton {
+                        label: "Monte Carlo",
+                        icon: "fa-solid fa-dice",
+                        selected: active_tab() == 2,
+                        onselect: move |_| {
+                            if inputs_ok() {
+                                open_tab(2);
+                            }
+                        },
                     }
                 }
             }
 
-            // Main content
-            div { class: "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8",
-                // Tabs - traditional style with background
-                div { class: "mb-6",
-                    nav { class: "flex", role: "tablist",
-                        button {
-                            role: "tab",
-                            aria_selected: active_tab() == 0,
-                            class: if active_tab() == 0 {
-                                if dark_mode() {
-                                    "px-6 py-3 text-sm font-semibold bg-monokai-green text-monokai-bg rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokai-green"
-                                } else {
-                                    "px-6 py-3 text-sm font-semibold bg-monokaiLight-bgLight text-monokaiLight-green rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokaiLight-green -mb-px"
-                                }
-                            } else {
-                                if dark_mode() {
-                                    "px-6 py-3 text-sm font-medium bg-monokai-bgLighter text-monokai-fgMuted rounded-t-lg border border-monokai-border hover:bg-monokai-bgHighlight hover:text-monokai-fg transition"
-                                } else {
-                                    "px-6 py-3 text-sm font-medium bg-monokaiLight-bgDark text-monokaiLight-fgMuted rounded-t-lg border border-monokaiLight-border hover:bg-monokaiLight-bgHighlight hover:text-monokaiLight-fg transition"
-                                }
-                            },
-                            onclick: move |_| active_tab.set(0),
-                            "Input"
-                        }
-                        button {
-                            role: "tab",
-                            aria_selected: active_tab() == 1,
-                            class: if active_tab() == 1 {
-                                if dark_mode() {
-                                    "px-6 py-3 text-sm font-semibold bg-monokai-green text-monokai-bg rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokai-green ml-1"
-                                } else {
-                                    "px-6 py-3 text-sm font-semibold bg-monokaiLight-bgLight text-monokaiLight-green rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokaiLight-green -mb-px ml-1"
-                                }
-                            } else {
-                                if dark_mode() {
-                                    "px-6 py-3 text-sm font-medium bg-monokai-bgLighter text-monokai-fgMuted rounded-t-lg border border-monokai-border hover:bg-monokai-bgHighlight hover:text-monokai-fg transition ml-1"
-                                } else {
-                                    "px-6 py-3 text-sm font-medium bg-monokaiLight-bgDark text-monokaiLight-fgMuted rounded-t-lg border border-monokaiLight-border hover:bg-monokaiLight-bgHighlight hover:text-monokaiLight-fg transition ml-1"
-                                }
-                            },
-                            onclick: move |_| show_results(),
-                            "Results"
-                        }
-                        button {
-                            role: "tab",
-                            aria_selected: active_tab() == 2,
-                            class: if active_tab() == 2 {
-                                if dark_mode() {
-                                    "px-6 py-3 text-sm font-semibold bg-monokai-green text-monokai-bg rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokai-green ml-1"
-                                } else {
-                                    "px-6 py-3 text-sm font-semibold bg-monokaiLight-bgLight text-monokaiLight-green rounded-t-lg border-t-2 border-l-2 border-r-2 border-monokaiLight-green -mb-px ml-1"
-                                }
-                            } else {
-                                if dark_mode() {
-                                    "px-6 py-3 text-sm font-medium bg-monokai-bgLighter text-monokai-fgMuted rounded-t-lg border border-monokai-border hover:bg-monokai-bgHighlight hover:text-monokai-fg transition ml-1"
-                                } else {
-                                    "px-6 py-3 text-sm font-medium bg-monokaiLight-bgDark text-monokaiLight-fgMuted rounded-t-lg border border-monokaiLight-border hover:bg-monokaiLight-bgHighlight hover:text-monokaiLight-fg transition ml-1"
-                                }
-                            },
-                            onclick: move |_| {
-                                if inputs_ok() {
-                                    active_tab.set(2);
-                                }
-                            },
-                            "Monte Carlo"
-                        }
+            main { class: "mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8",
+                if let Some(err) = error_message.read().as_ref() {
+                    div { role: "alert", class: "mb-6 flex items-center gap-3 rounded-lg border border-danger bg-danger/10 p-4 text-sm text-ink",
+                        i { class: "fa-solid fa-circle-exclamation text-danger" }
+                        "{err}"
                     }
-                    // Tab content border
-                    div { class: if dark_mode() { "border-b-2 border-monokai-green" } else { "border-b-2 border-monokaiLight-green" } }
                 }
 
                 // Tab content
                 match active_tab() {
                     0 => rsx! {
                         div { class: "space-y-6",
-                            // City Selection
                             CitySelectionPanel {
                                 selected_city: selected_city,
                                 selected_bedrooms: selected_bedrooms,
                                 property_data: property_data,
                                 rental_data: rental_data,
                                 investment_params: investment_params,
-                                dark_mode: dark_mode(),
                             }
 
-                            // Input panels grid
-                            div { class: "grid grid-cols-1 lg:grid-cols-2 gap-6",
-                                BuyingInputPanel {
-                                    property_data: property_data,
-                                    dark_mode: dark_mode(),
+                            // Buying has the most fields, so it gets two thirds of a wide screen
+                            div { class: "grid grid-cols-1 items-start gap-6 lg:grid-cols-3",
+                                div { class: "lg:col-span-2",
+                                    BuyingInputPanel { property_data: property_data }
                                 }
-                                RentalInputPanel {
-                                    rental_data: rental_data,
-                                    dark_mode: dark_mode(),
+                                div { class: "space-y-6",
+                                    RentalInputPanel { rental_data: rental_data }
+                                    SharedParamsPanel { investment_params: investment_params }
                                 }
                             }
 
-                            // Shared parameters
-                            SharedParamsPanel {
-                                investment_params: investment_params,
-                                dark_mode: dark_mode(),
-                            }
-
-                            // Action buttons
-                            div { class: if dark_mode() { "flex gap-4 pt-6 border-t border-monokai-border" } else { "flex gap-4 pt-6 border-t border-monokaiLight-border" },
+                            div { class: "flex gap-3",
                                 button {
-                                    class: if dark_mode() {
-                                        "px-6 py-3 bg-monokai-blue text-monokai-bg font-semibold rounded-lg hover:opacity-90 shadow-sm"
-                                    } else {
-                                        "px-6 py-3 bg-monokaiLight-blue text-white font-semibold rounded-lg hover:opacity-90 shadow-sm"
-                                    },
+                                    r#type: "button",
+                                    class: "btn-primary flex-1 sm:flex-none sm:px-10",
                                     onclick: move |_| show_results(),
                                     "Calculate"
                                 }
                                 button {
-                                    class: if dark_mode() {
-                                        "px-6 py-3 bg-monokai-bgLighter text-monokai-fgMuted font-semibold rounded-lg hover:bg-monokai-bgHighlight hover:text-monokai-fg"
-                                    } else {
-                                        "px-6 py-3 bg-monokaiLight-bgDark text-monokaiLight-fgMuted font-semibold rounded-lg hover:bg-monokaiLight-bgHighlight hover:text-monokaiLight-fg"
-                                    },
+                                    r#type: "button",
+                                    class: "btn-quiet",
                                     onclick: reset,
                                     "Reset"
                                 }
@@ -282,13 +215,29 @@ pub fn App() -> Element {
                 }
             }
 
-            // Footer
-            div { class: if dark_mode() { "mt-12 py-6 bg-monokai-bgLight border-t border-monokai-border" } else { "mt-12 py-6 bg-monokaiLight-bgDark border-t border-monokaiLight-border" },
-                div { class: if dark_mode() { "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-sm text-monokai-fgMuted" } else { "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-sm text-monokaiLight-fgMuted" },
-                    p { "Built with Rust, Dioxus, and WebAssembly" }
-                    p { class: "mt-1", "© 2025 Luke Aslanian" }
-                }
+            footer { class: "mt-6 border-t border-line px-4 py-6 text-center text-sm text-faint",
+                p { "Built with Rust, Dioxus, and WebAssembly" }
+                p { class: "mt-1", "© 2025 Luke Aslanian" }
             }
+        }
+    }
+}
+
+#[component]
+fn TabButton(label: String, icon: String, selected: bool, onselect: EventHandler<()>) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            role: "tab",
+            aria_selected: selected,
+            class: if selected {
+                "flex flex-1 items-center justify-center gap-2 border-b-2 border-accent px-2 py-3.5 text-sm font-semibold text-ink sm:flex-none"
+            } else {
+                "flex flex-1 items-center justify-center gap-2 border-b-2 border-transparent px-2 py-3.5 text-sm font-medium text-muted transition hover:text-ink sm:flex-none"
+            },
+            onclick: move |_| onselect.call(()),
+            i { class: if selected { "{icon} text-accent" } else { "{icon}" } }
+            "{label}"
         }
     }
 }
