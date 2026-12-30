@@ -1,4 +1,5 @@
 use super::{ChartsGrid, YearByYearTable};
+use crate::components::icon::{Icon, Shape};
 use crate::models::FinancialResults;
 use crate::utils::CurrencyFormatter;
 use dioxus::prelude::*;
@@ -41,14 +42,14 @@ pub fn ResultsPanel(
             "Buying",
             "renting",
             "border-buy bg-buy/15",
-            "fa-solid fa-house text-buy",
+            rsx! { Icon { shape: Shape::House, class: "text-buy" } },
         )
     } else {
         (
             "Renting",
             "buying",
             "border-rent bg-rent/15",
-            "fa-solid fa-building text-rent",
+            rsx! { Icon { shape: Shape::Building, class: "text-rent" } },
         )
     };
 
@@ -66,11 +67,11 @@ pub fn ResultsPanel(
                 } else {
                     div {
                         p { class: "inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-bold {badge_class}",
-                            i { class: "{badge_icon}" }
+                            {badge_icon}
                             "{winner}"
                         }
                         p { class: "mt-4 text-lg text-muted", "{better} leaves you" }
-                        p { class: "text-5xl font-bold tracking-tight sm:text-6xl",
+                        p { class: "font-display text-5xl font-bold tracking-tight sm:text-6xl",
                             "{CurrencyFormatter::format_whole(wealth_diff)}"
                         }
                         p { class: "mt-1 text-lg text-muted", "wealthier than {worse} after {period}" }
@@ -103,7 +104,7 @@ pub fn ResultsPanel(
                 MetricCard {
                     label: "Break-Even Point",
                     value: results.break_even_description.clone(),
-                    icon: "fa-solid fa-scale-balanced",
+                    icon: Shape::ScaleBalanced,
                 }
                 MetricCard {
                     label: match results.refinance_after_years {
@@ -118,17 +119,17 @@ pub fn ResultsPanel(
                         ),
                         None => CurrencyFormatter::format_whole(results.monthly_mortgage_payment),
                     },
-                    icon: "fa-solid fa-money-bill-wave",
+                    icon: Shape::MoneyBillWave,
                 }
                 MetricCard {
                     label: "Home Value (Year {years})",
                     value: CurrencyFormatter::format_whole(results.home_value[last_year_idx]),
-                    icon: "fa-solid fa-house-chimney",
+                    icon: Shape::HouseChimney,
                 }
                 MetricCard {
                     label: "Home Equity (Year {years})",
                     value: CurrencyFormatter::format_whole(results.home_equity[last_year_idx]),
-                    icon: "fa-solid fa-piggy-bank",
+                    icon: Shape::PiggyBank,
                 }
             }
 
@@ -159,11 +160,12 @@ fn WealthBar(label: String, amount: f64, percent: f64, color: String) -> Element
 }
 
 #[component]
-fn MetricCard(label: String, value: String, icon: String) -> Element {
+fn MetricCard(label: String, value: String, icon: Shape) -> Element {
     rsx! {
         div { class: "card p-4 sm:p-5",
             p { class: "flex items-baseline gap-2 text-sm text-muted",
-                i { class: "{icon} text-faint" }
+                // Icons stand on the baseline, which looks too high next to text
+                Icon { shape: icon, class: "translate-y-[0.125em] text-faint" }
                 "{label}"
             }
             p { class: "mt-1 text-lg font-semibold sm:text-xl", "{value}" }

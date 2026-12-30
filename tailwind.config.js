@@ -8,6 +8,16 @@ module.exports = {
     darkMode: "class",
     theme: {
         extend: {
+            fontFamily: {
+                sans: ["Figtree", "system-ui", "sans-serif"],
+                // The title and the headline numbers
+                display: ["Fraunces", "Georgia", "serif"],
+            },
+            // Small text is one step larger than Tailwind's, for reading on phones
+            fontSize: {
+                xs: ["0.8125rem", "1.25rem"],
+                sm: ["0.9375rem", "1.375rem"],
+            },
             colors: {
                 page: color("page"),
                 surface: color("surface"), // cards and the header

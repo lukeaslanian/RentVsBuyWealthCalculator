@@ -25,8 +25,9 @@ pub fn YearByYearTable(results: FinancialResults) -> Element {
                 }
             }
 
-            // The heading row and the year column stay in view while scrolling
-            div { class: "max-h-[35rem] overflow-auto", tabindex: "0", role: "region", aria_label: "Year-by-Year Breakdown",
+            // The heading row and the year column stay in view while scrolling. The height cuts
+            // off a row partway, which shows that there are more.
+            div { class: "max-h-[37rem] overflow-auto", tabindex: "0", role: "region", aria_label: "Year-by-Year Breakdown",
                 table { class: "w-full whitespace-nowrap text-right text-sm tabular-nums",
                     thead {
                         tr { class: "text-xs text-muted",

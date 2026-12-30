@@ -1,5 +1,6 @@
 mod app;
 mod chart;
+mod icon;
 pub mod input;
 mod monte_carlo_panel;
 pub mod results;

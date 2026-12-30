@@ -2,6 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Figtree and Fraunces are free fonts (licenses in public/fonts/), cut down with pyftsubset to
+   ASCII and a few symbols so they load fast. Any other character shows in the device's own font.
+   The paths are relative to assets/, where the build puts this stylesheet. */
+@font-face {
+    font-family: Figtree;
+    src: url("../fonts/figtree.woff2") format("woff2");
+    font-weight: 300 900;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: Fraunces;
+    src: url("../fonts/fraunces-bold.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+}
+
 @layer base {
     /* Light theme. The chart colors in src/components/chart.rs match these. */
     :root {
@@ -47,6 +64,11 @@
 
     body {
         @apply text-ink antialiased;
+    }
+
+    /* Avoids a last line with a single word */
+    p {
+        text-wrap: pretty;
     }
 
     :focus-visible {

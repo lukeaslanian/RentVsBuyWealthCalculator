@@ -1,4 +1,5 @@
 use super::chart::load_echarts;
+use super::icon::{Icon, Shape};
 use super::input::*;
 use super::results::*;
 use super::MonteCarloPanel;
@@ -96,10 +97,10 @@ pub fn App() -> Element {
                 div { class: "mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 pb-2 pt-4 sm:px-6 sm:pt-5 lg:px-8",
                     div { class: "flex items-center gap-3",
                         span { class: "hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-lg text-on-accent sm:flex",
-                            i { class: "fa-solid fa-house" }
+                            Icon { shape: Shape::House }
                         }
                         div {
-                            h1 { class: "text-2xl font-bold tracking-tight sm:text-3xl", "To Buy Or Not To Buy" }
+                            h1 { class: "font-display text-2xl font-bold tracking-tight sm:text-3xl", "To Buy Or Not To Buy" }
                             p { class: "text-sm text-muted",
                                 "Rent vs. Buy Calculator"
                                 span { class: "hidden sm:inline", " - Compare long-term wealth outcomes" }
@@ -114,7 +115,7 @@ pub fn App() -> Element {
                         onclick: move |_| dark_mode.set(!dark_mode()),
                         title: if dark_mode() { "Switch to light mode" } else { "Switch to dark mode" },
                         aria_label: if dark_mode() { "Switch to light mode" } else { "Switch to dark mode" },
-                        i { class: if dark_mode() { "fa-solid fa-sun" } else { "fa-solid fa-moon" } }
+                        Icon { shape: if dark_mode() { Shape::Sun } else { Shape::Moon } }
                     }
                 }
             }
@@ -124,19 +125,19 @@ pub fn App() -> Element {
                 nav { class: "mx-auto flex max-w-7xl px-2 sm:gap-2 sm:px-4 lg:px-6", role: "tablist",
                     TabButton {
                         label: "Input",
-                        icon: "fa-solid fa-sliders",
+                        icon: Shape::Sliders,
                         selected: active_tab() == 0,
                         onselect: move |_| open_tab(0),
                     }
                     TabButton {
                         label: "Results",
-                        icon: "fa-solid fa-chart-line",
+                        icon: Shape::ChartLine,
                         selected: active_tab() == 1,
                         onselect: move |_| show_results(),
                     }
                     TabButton {
                         label: "Monte Carlo",
-                        icon: "fa-solid fa-dice",
+                        icon: Shape::Dice,
                         selected: active_tab() == 2,
                         onselect: move |_| {
                             if inputs_ok() {
@@ -150,7 +151,7 @@ pub fn App() -> Element {
             main { class: "mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8",
                 if let Some(err) = error_message.read().as_ref() {
                     div { role: "alert", class: "mb-6 flex items-center gap-3 rounded-lg border border-danger bg-danger/10 p-4 text-sm text-ink",
-                        i { class: "fa-solid fa-circle-exclamation text-danger" }
+                        Icon { shape: Shape::CircleExclamation, class: "text-danger" }
                         "{err}"
                     }
                 }
@@ -224,19 +225,19 @@ pub fn App() -> Element {
 }
 
 #[component]
-fn TabButton(label: String, icon: String, selected: bool, onselect: EventHandler<()>) -> Element {
+fn TabButton(label: String, icon: Shape, selected: bool, onselect: EventHandler<()>) -> Element {
     rsx! {
         button {
             r#type: "button",
             role: "tab",
             aria_selected: selected,
             class: if selected {
-                "flex flex-1 items-center justify-center gap-2 border-b-2 border-accent px-2 py-3.5 text-sm font-semibold text-ink sm:flex-none"
+                "flex flex-auto items-center justify-center gap-2 whitespace-nowrap border-b-2 border-accent px-1.5 py-3.5 text-sm font-semibold text-ink sm:flex-none sm:px-2"
             } else {
-                "flex flex-1 items-center justify-center gap-2 border-b-2 border-transparent px-2 py-3.5 text-sm font-medium text-muted transition hover:text-ink sm:flex-none"
+                "flex flex-auto items-center justify-center gap-2 whitespace-nowrap border-b-2 border-transparent px-1.5 py-3.5 text-sm font-medium text-muted transition hover:text-ink sm:flex-none sm:px-2"
             },
             onclick: move |_| onselect.call(()),
-            i { class: if selected { "{icon} text-accent" } else { "{icon}" } }
+            Icon { shape: icon, class: if selected { "text-accent" } else { "" } }
             "{label}"
         }
     }

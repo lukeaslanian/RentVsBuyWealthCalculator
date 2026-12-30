@@ -1,10 +1,11 @@
 use super::chart::{use_chart, ChartColors, ChartKind};
+use super::icon::{Icon, Shape};
 use crate::calculators::{MonteCarloSimulator, RateRanges, SimulationResults, ValueRange};
 use crate::models::{InvestmentParameters, PropertyData, RentalData};
 use crate::utils::CurrencyFormatter;
 use charming::{
     component::Grid,
-    element::{AxisLabel, AxisPointerType, ItemStyle},
+    element::{AxisPointerType, ItemStyle},
     series::Bar,
     Chart,
 };
@@ -144,7 +145,7 @@ pub fn MonteCarloPanel(
                         onclick: run_simulation,
                         disabled: is_running(),
                         if is_running() {
-                            i { class: "fa-solid fa-spinner animate-spin" }
+                            Icon { shape: Shape::Spinner, class: "animate-spin" }
                             "Running {progress():.0}%"
                         } else {
                             "Run Simulation"
@@ -166,7 +167,7 @@ pub fn MonteCarloPanel(
                 SimulationResultsDisplay { summary: summary, dark_mode: dark_mode }
             } else {
                 div { class: "rounded-xl border-2 border-dashed border-line p-10 text-center text-muted",
-                    i { class: "fa-solid fa-dice mb-3 text-3xl text-faint" }
+                    Icon { shape: Shape::Dice, class: "mx-auto mb-3 text-3xl text-faint" }
                     p { "Run a simulation to see results" }
                 }
             }
@@ -250,7 +251,7 @@ fn SimulationResultsDisplay(
             div { class: "card enter grid grid-cols-1 items-center gap-6 lg:grid-cols-2 lg:gap-12 lg:p-8",
                 div {
                     p { class: "text-lg text-muted", "{leader} comes out ahead in" }
-                    p { class: "text-5xl font-bold tracking-tight sm:text-6xl", "{leader_pct:.0}%" }
+                    p { class: "font-display text-5xl font-bold tracking-tight sm:text-6xl", "{leader_pct:.0}%" }
                     p { class: "mt-1 text-lg text-muted", "of {format_with_commas(num_simulations)} simulations" }
                     p { class: "mt-3 text-sm", "{interpretation}" }
                 }
@@ -276,7 +277,7 @@ fn SimulationResultsDisplay(
             div { class: "card overflow-hidden p-0 sm:p-0",
                 h2 { class: "card-title border-b border-line p-4 sm:px-6", "Final Wealth Across Simulations" }
                 div { class: "overflow-x-auto",
-                    table { class: "w-full whitespace-nowrap text-right text-xs tabular-nums sm:text-sm",
+                    table { class: "w-full whitespace-nowrap text-right text-xs tabular-nums tracking-tight sm:text-sm sm:tracking-normal",
                         thead {
                             tr { class: "bg-raised text-muted",
                                 th { class: "py-3 pl-3 pr-1 sm:px-6" }
@@ -510,11 +511,7 @@ fn histogram_chart((histogram, dark_mode): &(Histogram, bool)) -> Chart {
         .x_axis(
             colors
                 .x_axis("Buy wealth minus rent wealth", bin_labels)
-                .axis_label(
-                    AxisLabel::new()
-                        .color(colors.text)
-                        .interval(label_interval as f64),
-                ),
+                .axis_label(colors.axis_label().interval(label_interval as f64)),
         )
         .y_axis(colors.y_axis())
         .series(bars("Rent ahead", colors.rent, false))

@@ -1,4 +1,5 @@
 use crate::calculators::{MortgageCalculator, RefinancePlan};
+use crate::components::icon::{Icon, Shape};
 use crate::components::input::fields::{options, FieldGroup, InputField, SelectField, SwitchField};
 use crate::components::input::DualInputField;
 use crate::models::{
@@ -161,7 +162,7 @@ pub fn BuyingInputPanel(property_data: Signal<PropertyData>) -> Element {
     rsx! {
         div { class: "card border-t-4 border-t-buy",
             h2 { class: "card-title flex items-center gap-2",
-                i { class: "fa-solid fa-house text-buy" }
+                Icon { shape: Shape::House, class: "text-buy" }
                 "Buying Scenario"
             }
             p { class: "mb-4 mt-1 text-sm text-muted",

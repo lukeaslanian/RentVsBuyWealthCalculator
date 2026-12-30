@@ -3,4 +3,5 @@
 .DS_Store
 node_modules/
 assets/tailwind.css
-public/
+public/*
+!public/fonts/

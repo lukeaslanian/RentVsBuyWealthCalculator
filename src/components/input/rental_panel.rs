@@ -1,3 +1,4 @@
+use crate::components::icon::{Icon, Shape};
 use crate::components::input::fields::{InputField, SwitchField};
 use crate::components::input::DualInputField;
 use crate::models::RentalData;
@@ -8,7 +9,7 @@ pub fn RentalInputPanel(rental_data: Signal<RentalData>) -> Element {
     rsx! {
         div { class: "card border-t-4 border-t-rent",
             h2 { class: "card-title flex items-center gap-2",
-                i { class: "fa-solid fa-building text-rent" }
+                Icon { shape: Shape::Building, class: "text-rent" }
                 "Renting Scenario"
             }
             p { class: "mb-4 mt-1 text-sm text-muted",

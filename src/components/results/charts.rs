@@ -186,7 +186,8 @@ fn wealth_chart(data: &WealthChartData) -> Chart {
                     Label::new()
                         .formatter("{b}")
                         .align(align)
-                        .color(colors.text),
+                        .color(colors.text)
+                        .font_size(13),
                 )
                 .line_style(
                     LineStyle::new()

@@ -74,6 +74,10 @@ impl ChartColors {
             .text_style(TextStyle::new().color(self.text).font_size(13))
     }
 
+    pub fn axis_label(&self) -> AxisLabel {
+        AxisLabel::new().color(self.text).font_size(13)
+    }
+
     pub fn x_axis(&self, name: &str, labels: Vec<String>) -> Axis {
         Axis::new()
             .type_(AxisType::Category)
@@ -81,8 +85,8 @@ impl ChartColors {
             .name(name)
             .name_location(NameLocation::Middle)
             .name_gap(28)
-            .name_text_style(TextStyle::new().color(self.text))
-            .axis_label(AxisLabel::new().color(self.text))
+            .name_text_style(TextStyle::new().color(self.text).font_size(13))
+            .axis_label(self.axis_label())
             .axis_tick(AxisTick::new().show(false))
             .axis_line(AxisLine::new().show(true))
     }
@@ -91,7 +95,7 @@ impl ChartColors {
         Axis::new()
             .type_(AxisType::Value)
             .split_number(4)
-            .axis_label(AxisLabel::new().color(self.text))
+            .axis_label(self.axis_label())
             .split_line(SplitLine::new().line_style(LineStyle::new().color(self.grid)))
     }
 }
@@ -126,6 +130,7 @@ pub fn use_chart<D: Clone + PartialEq + 'static>(
         let element_id = element_id.clone();
         spawn(async move {
             let library = load_echarts().await;
+            load_font().await;
             // Free the old chart before drawing in the same element
             drawn.set(None);
             let result = library
@@ -196,6 +201,14 @@ pub async fn load_echarts() -> Result<JsValue, JsValue> {
     Ok(library)
 }
 
+/// Waits for the page's font, since a chart keeps the font it was drawn with
+async fn load_font() {
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        // Without the font, charts use the same one as the rest of the page: the device's own
+        let _ = JsFuture::from(document.fonts().load("1em Figtree")).await;
+    }
+}
+
 /// A chart on the page. Dropping it frees the chart and its callbacks, so opening the
 /// results again and again doesn't use more and more memory.
 struct DrawnChart {
@@ -237,7 +250,11 @@ impl DrawnChart {
             )?;
         }
         let font = Object::new();
-        set(&font, "fontFamily", &"system-ui, sans-serif".into())?;
+        set(
+            &font,
+            "fontFamily",
+            &"Figtree, system-ui, sans-serif".into(),
+        )?;
         set(&options, "textStyle", &font)?;
 
         let drawn = Self {
