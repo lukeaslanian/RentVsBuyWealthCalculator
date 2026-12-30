@@ -11,13 +11,13 @@ I built this app after completing a Java & Swing version for one of my Harvard E
 ## Screenshots
 
 Input Panel:
-<img width="1904" height="926" alt="image" src="https://github.com/user-attachments/assets/0adbe7c1-6112-4a3f-91a7-87365a9ca366" />
+![Input tab with the city presets and the buying and renting fields](docs/screenshots/input.png)
 
 Results Panel:
-<img width="1340" height="929" alt="image" src="https://github.com/user-attachments/assets/1f18695c-1461-410c-bb47-d7f64c0e6cc1" />
+![Results tab with the winner, the key numbers and total wealth over time](docs/screenshots/results.png)
 
 Monte Carlo Panel:
-<img width="1047" height="932" alt="image" src="https://github.com/user-attachments/assets/3c996702-413c-4d24-9409-3dd8c42435c0" />
+![Monte Carlo tab with how often buying wins, and by how much, in 10,000 simulations](docs/screenshots/monte-carlo.png)
 
 ## Features
 
